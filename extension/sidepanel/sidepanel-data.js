@@ -64,30 +64,66 @@ ATCUI.updateNeedsAccess = async function updateNeedsAccess(tabs) {
 
 ATCUI.tabAccess = async function tabAccess(tab) {
   if (!Number.isSafeInteger(tab.id) || !ATCState.isSupportedUrl(tab.url)) return null;
-  const origin = ATCUI.originOf(tab.url);
-  if (origin === null) return null;
-  const granted = await ATCUI.hasAccess(origin);
+  const pattern = ATCUI.permissionPattern(tab.url);
+  if (pattern === null) return null;
+  const granted = await ATCUI.hasAccess(pattern);
   return granted === false ? [tab.id, true] : null;
 };
 
-ATCUI.originOf = function originOf(url) {
+/** Chrome match patterns have no port: one grant covers every port on a hostname. */
+ATCUI.permissionPattern = function permissionPattern(url) {
   try {
-    return new URL(url).origin;
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return `${parsed.protocol}//${parsed.hostname}/*`;
   } catch {
     return null;
   }
 };
 
-ATCUI.hasAccess = async function hasAccess(origin) {
-  const cached = ATCUI.permissionCache.get(origin);
+ATCUI.hasAccess = async function hasAccess(pattern) {
+  const cached = ATCUI.permissionCache.get(pattern);
   if (cached !== undefined) return cached;
   try {
-    const granted = await chrome.permissions.contains({ origins: [`${origin}/*`] });
-    if (granted) ATCUI.permissionCache.set(origin, true);
+    const granted = await chrome.permissions.contains({ origins: [pattern] });
+    if (granted) ATCUI.permissionCache.set(pattern, true);
     return granted;
   } catch {
     return null;
   }
+};
+
+/**
+ * Ask the browser for host access to the selected tabs. Called directly from
+ * the share click so it runs inside the user gesture; harnesses without the
+ * permissions API keep the daemon's share gate as the authority.
+ */
+ATCUI.requestHostScope = async function requestHostScope(patterns) {
+  try {
+    return (await chrome.permissions.request({ origins: patterns })) === true;
+  } catch {
+    return false;
+  }
+};
+
+ATCUI.ensureHostAccess = async function ensureHostAccess(rows) {
+  if (typeof chrome === "undefined" || chrome.permissions === undefined || typeof chrome.permissions.request !== "function") {
+    return true;
+  }
+  const selected = (Array.isArray(rows) ? rows : []).filter((row) => ATCUI.permissionPattern(row && row.url) !== null);
+  if (selected.length === 0) return true;
+  // Chrome's captureVisibleTab requires <all_urls> or activeTab; per-origin
+  // grants are enough for injection but not for viewport screenshots.
+  const patterns = ["<all_urls>"];
+  const granted = await ATCUI.requestHostScope(patterns);
+  if (granted) for (const pattern of patterns) ATCUI.permissionCache.set(pattern, true);
+  return granted;
+};
+
+ATCUI.authorizeShare = async function authorizeShare(rows) {
+  if (await ATCUI.ensureHostAccess(rows)) return true;
+  ATCUI.showToast("Site access was not granted, so the tab was not shared.");
+  return false;
 };
 
 ATCUI.refreshBindings = async function refreshBindings() {

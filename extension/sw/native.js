@@ -8,6 +8,7 @@
  * timeout settles every pending request instead of leaving the panel spinning.
  */
 import { browserName, instanceId } from "./identity.js";
+import { hasHostAccess } from "./permissions.js";
 import { normalizeDaemonReply, responseTypeFor } from "./requests.js";
 
 const HOST_NAME = "com.gainratio.atc";
@@ -64,15 +65,29 @@ export function requestBindings() {
 }
 
 /** User-initiated popup bind: shares the tab and makes it the active context. */
-export function pinTab(tabId) {
+export async function pinTab(tabId) {
   if (!Number.isSafeInteger(tabId) || tabId <= 0) return Promise.resolve({ ok: false, message: "Invalid tab id." });
+  if (!(await tabHostAccess(tabId))) return { ok: false, message: "Grant site access for this tab from the popup before sharing it." };
   return requestDaemon("pin", { tabId });
 }
 
 /** User-initiated share of a raw browser tab id (sensitive URLs are allowed only through this path). */
-export function shareTab(tabId) {
+export async function shareTab(tabId) {
   if (!Number.isSafeInteger(tabId) || tabId <= 0) return Promise.resolve({ ok: false, message: "Invalid tab id." });
+  if (!(await tabHostAccess(tabId))) return { ok: false, message: "Grant site access for this tab from the panel before sharing it." };
   return requestDaemon("share", { tabId });
+}
+
+/** A tab with a known HTTP(S) URL must already have per-origin access; unknown tabs fall through to the daemon. */
+async function tabHostAccess(tabId) {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    const url = typeof tab?.url === "string" ? tab.url : "";
+    if (url === "") return true;
+    return await hasHostAccess(url);
+  } catch {
+    return true;
+  }
 }
 
 export function unshareContext(context) {

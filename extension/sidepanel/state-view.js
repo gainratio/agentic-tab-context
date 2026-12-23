@@ -35,7 +35,7 @@ function counts(rows, windowId) {
   };
 }
 function isSelectable(row) {
-  return Boolean(row) && !row.shared && !row.sensitive && !row.unsupported && !row.needsAccess;
+  return Boolean(row) && !row.shared && !row.sensitive && !row.unsupported;
 }
 function selectedIdSet(selected) {
   if (selected !== null && typeof selected === "object" && typeof selected.has === "function") return selected;

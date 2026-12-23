@@ -6,6 +6,7 @@
  */
 import { KEEPALIVE_ALARM, dropKeepAliveTab, isTabKeepAlive, pulseKeepAliveTabs, refreshKeepAliveTab, setTabKeepAlive } from "./sw/keepalive.js";
 import { runConnectedCommand, setCaptureConnection } from "./sw/lifecycle.js";
+import { sweepHostPermissions, sweepHostPermissionsAfterTabClosed } from "./sw/permissions.js";
 import { activateContext, connect, isConnected, pinTab, requestBindings, setContextKeepAlive, setMessageHandler, shareTab, unshareContext } from "./sw/native.js";
 import { runPageOp, watchedTabs } from "./sw/page.js";
 import { parseSidepanelMessage } from "./sw/requests.js";
@@ -91,7 +92,11 @@ async function handleSidepanelRequest(request) {
 
 function sidepanelAction(request) {
   if (request.type === "atc:share") return () => shareTab(request.tabId);
-  if (request.type === "atc:unshare") return () => unshareContext(request.context);
+  if (request.type === "atc:unshare") return async () => {
+    const reply = await unshareContext(request.context);
+    if (reply.ok) await sweepHostPermissions().catch(() => undefined);
+    return reply;
+  };
   if (request.type === "atc:activate") return () => activateContext(request.context);
   if (request.type === "atc:keepalive") return () => setContextKeepAlive(request.context, request.enabled);
   return null;
@@ -155,6 +160,7 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
 listen(chrome.tabs.onCreated, () => scheduleTabsChanged());
 listen(chrome.tabs.onRemoved, (tabId) => {
   void dropKeepAliveTab(tabId);
+  void sweepHostPermissionsAfterTabClosed(tabId);
   scheduleTabsChanged();
 });
 listen(chrome.tabs.onMoved, () => scheduleTabsChanged());

@@ -223,6 +223,8 @@ describe("native pending request map", () => {
     await expect(first).resolves.toEqual({ type: "bindings", id: 1, ok: true, current: null, bindings: [] });
 
     const second = h.api.shareTab(7);
+    await Promise.resolve();
+    await Promise.resolve();
     expect(h.posted.at(-1)).toEqual({ type: "share", id: 2, tabId: 7 });
     h.receive({ type: "shared", id: 2, ok: true, context: "ctx_2" });
     await expect(second).resolves.toEqual({ type: "shared", id: 2, ok: true, context: "ctx_2" });

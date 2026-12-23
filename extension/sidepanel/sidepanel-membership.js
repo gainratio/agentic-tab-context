@@ -12,12 +12,15 @@ ATCUI.sendOutcome = function sendOutcome(type, payload) {
   return ATCUI.sendRuntime({ type, ...payload }).then(ATCState.normalizeOutcomeReply);
 };
 
+ATCUI.abortInlineShare = function abortInlineShare() {
+  ATCUI.hideInlineConfirm(false);
+  return false;
+};
+
 ATCUI.performShare = async function performShare(row, options) {
-  if (row === null || !ATCState.isSelectable(row)) {
-    ATCUI.hideInlineConfirm(false);
-    return false;
-  }
+  if (row === null || !ATCState.isSelectable(row)) return ATCUI.abortInlineShare();
   if (!ATCUI.canTalkToDaemon() || ATCUI.state.busy) return false;
+  if (!(await ATCUI.authorizeShare([row]))) return ATCUI.abortInlineShare();
   ATCUI.state.busy = true;
   ATCUI.setButtonBusy(options && options.button, true, "Sharing…");
   ATCUI.renderFooter();
@@ -63,7 +66,9 @@ ATCUI.unshareFailed = function unshareFailed(row, previous, reply) {
 ATCUI.unshareSucceeded = async function unshareSucceeded(row) {
   ATCUI.showToast(`Stopped sharing “${row.title}”. The tab is still open.`);
   ATCUI.announce(`${row.title} is no longer shared. The browser tab is still open.`);
+  ATCUI.permissionCache.clear();
   await ATCUI.refreshBindings();
+  await ATCUI.refreshTabs();
   ATCUI.focusRow(row.id, "select");
 };
 
@@ -163,36 +168,4 @@ ATCUI.finishShareMany = function finishShareMany(rows, results) {
     return;
   }
   ATCUI.showToast(`Could not share the selected tabs: ${failed === undefined ? "atc did not respond." : failed.reply.message}`);
-};
-
-ATCUI.confirmShareSelected = async function confirmShareSelected() {
-  const rows = ATCUI.state.pendingShareIds.map(ATCUI.rowById).filter((row) => row !== null && ATCState.isSelectable(row));
-  if (rows.length === 0) return ATCUI.closeDialog(ATCUI.els.shareDialog);
-  if (ATCUI.state.busy) return;
-  ATCUI.state.busy = true;
-  ATCUI.state.pendingShareIds = [];
-  ATCUI.setButtonBusy(ATCUI.els.shareConfirm, true, "Sharing…");
-  const results = await ATCUI.shareRows(rows);
-  for (const result of results) if (result.reply.ok) ATCUI.state.selected.delete(result.row.id);
-  ATCUI.state.busy = false;
-  ATCUI.setButtonBusy(ATCUI.els.shareConfirm, false);
-  ATCUI.closeDialog(ATCUI.els.shareDialog);
-  await ATCUI.refreshBindings();
-  ATCUI.finishShareMany(rows, results);
-};
-
-ATCUI.confirmSensitiveShare = async function confirmSensitiveShare() {
-  const row = ATCUI.state.pendingSensitiveId === null ? null : ATCUI.rowById(ATCUI.state.pendingSensitiveId);
-  if (row === null) return ATCUI.closeDialog(ATCUI.els.sensitiveDialog);
-  if (ATCUI.state.busy) return;
-  ATCUI.state.busy = true;
-  ATCUI.setButtonBusy(ATCUI.els.sensitiveConfirm, true, "Sharing…");
-  ATCUI.els.sensitiveError.hidden = true;
-  const reply = await ATCUI.sendOutcome("atc:share", { tabId: row.id });
-  ATCUI.state.busy = false;
-  ATCUI.setButtonBusy(ATCUI.els.sensitiveConfirm, false);
-  if (!reply.ok) return ATCUI.sensitiveShareFailed(reply);
-  ATCUI.state.pendingSensitiveId = null;
-  ATCUI.closeDialog(ATCUI.els.sensitiveDialog);
-  await ATCUI.shareSucceeded(row, { sensitive: true });
 };

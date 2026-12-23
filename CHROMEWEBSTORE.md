@@ -1,9 +1,18 @@
 # Chrome Web Store listing: Agentic Tab Context
 
-> Last updated: 2026-11-20
+> Last updated: 2026-12-23
 
 > [!IMPORTANT]
-> **Submission archive**: `store/agentic-tab-context-0.5.1.zip` (rebuilt deterministically via `npm run pack:store` with the unpacked-dev `key` stripped).
+> **Release status (verified 2026-12-23)**
+> - **Chrome Web Store:** `0.5.1` is **live** (listing updated 2026-11-20).
+> - **npm:** `0.5.1` was published on 2026-11-20, **after** git tag `v0.5.1`.
+> - **Tag drift:** `v0.5.1` predates #40, and #43 (popup pin requestDaemon) is in neither
+>   published 0.5.1 artifact.
+> - **Prepared, not submitted:** this checkout prepares `0.5.2` with #40, #43, and the
+>   2026-12 security remediation. No `0.5.2` git tag, npm publish, or Chrome Web Store
+>   submission has been made.
+>
+> **Submission archive**: `store/agentic-tab-context-0.5.2.zip` (rebuilt deterministically via `npm run pack:store` with the unpacked-dev `key` stripped).
 > The 1280×800 screenshot is in `store/screenshot-1.png`. The published Chrome Web Store ID
 > (`bdjnjipgnacnpgomkcbabgabejmjkllb`) is included in `atc setup`'s default native-host allowlist
 > alongside the unpacked development build (`aecjddiglfcfcghkkoccljblamebifgd`). Use
@@ -25,7 +34,7 @@ What it does
 - Optional per-tab Keep alive toggle prevents Chrome background tab discarding and idle session timeouts on shared tabs without reloading forms
 - Lets your assistant read the page, click buttons, fill in forms, and choose options in shared tabs
 - Prompts before sharing sensitive sites (such as banking, email, or cloud consoles) and lets you stop sharing at any time without closing the tab
-- Takes viewport screenshots (with password fields masked) and reports console errors and failed requests from shared tabs
+- Takes viewport screenshots (password/one-time-code/card controls are masked by default) and reports console errors and failed requests from shared tabs
 
 How to use it
 1. Install the free `atc` command-line tool (`github.com/gainratio/agentic-tab-context`) and run `atc setup`
@@ -48,7 +57,7 @@ English
 
 | Asset | Dimensions | Status | File |
 |---|---|---|---|
-| Package ZIP | Manifest V3 (`0.5.1`, no `key`) | ✅ Ready | `store/agentic-tab-context-0.5.1.zip` |
+| Package ZIP | Manifest V3 (`0.5.2`, no `key`) | Prepared, not submitted | `store/agentic-tab-context-0.5.2.zip` |
 | Store icon | 128×128 PNG | ✅ Ready | `extension/icons/icon-128.png` |
 | Screenshot 1 | 1280×800 | ✅ Ready | `store/screenshot-1.png` |
 
@@ -62,7 +71,7 @@ English
 | `storage` | permissions | Keeps a random per-profile identifier locally and shared-tab identifiers for the current browser session. Shared tabs do not persist across browser restarts. |
 | `alarms` | permissions | Retries the connection to the local `atc` program every 30 seconds if it isn't running yet, and drives the optional 1-minute session keep-alive pulse on tabs where the user enables Keep alive. |
 | `sidePanel` | permissions | Hosts the Shared Tabs side panel where the user searches, shares, switches, and unshares tabs. |
-| `<all_urls>` | host_permissions | Developers work on local servers (`localhost`), staging, and production sites on any domain; the extension only inspects or acts on tabs the user explicitly shares. |
+| `<all_urls>` | optional_host_permissions | The extension installs with **no** site access. When the user shares a tab, the browser asks for optional host access; ATC only inspects or acts on tabs the user explicitly shares and revokes the grant when sharing ends. Chrome's `captureVisibleTab` requires `<all_urls>` (or `activeTab`) for viewport screenshots, so the optional grant is broader than a single origin; ATC only supports sharing http(s) tabs. |
 
 ## Privacy and data use
 
@@ -85,8 +94,9 @@ https://github.com/gainratio/agentic-tab-context/blob/main/PRIVACY.md
 
 | Version | Date | Changes | Status |
 |---|---|---|---|
-| 0.5.1 | 2026-11-20 | Native-host daemon auto-start, direct popup "Keep this tab signed in" switch with 1-minute keep-alive pulse and GET fallback, and coding-assistant CLI ergonomics (`--version`, `status`, sole-tab auto-targeting) | **Ready to submit** |
+| 0.5.2 | — | Prepared: optional host access requested at share and revoked on unshare/close, screenshots masked by default with `--no-redact` opt-out and a 24h retention TTL, inspect budget (`SNAPSHOT_TOO_LARGE`), page-world capture marked untrusted, real-extension consent and manifest-parity tests, chrome web store/npm release status corrected | **Prepared, not submitted** |
+| 0.5.1 | 2026-11-20 | Native-host daemon auto-start, direct popup "Keep this tab signed in" switch with 1-minute keep-alive pulse and GET fallback, and coding-assistant CLI ergonomics (`--version`, `status`, sole-tab auto-targeting) | **Live on Chrome Web Store and npm (published 2026-11-20)** |
 | 0.5.0 | 2026-11-10 | Multi-tab side panel, explicit tab-sharing consent, sensitive-tab gate, password-masked screenshots, protocol handshake, URL/log redaction | Superseded |
 | 0.4.1 | 2026-10-26 | Removes `eval` from the extension so the store build contains no remote-code execution; `press`, `upload`, and `--within` remain | Superseded |
 | 0.4.0 | 2026-10-25 | `press`, `upload`, `eval`, and `--within` scoped locators; normalized accessible-name fallback; page agent v3 | Superseded |
-| 0.3.0 | 2026-10-22 | Native messaging replaces the localhost port; isolated-world page access; screenshots restore the user's tab | Draft |
+| 0.3.0 | 2026-10-22 | Native messaging replaces the localhost port; isolated-world page access; screenshots restore the user's tab | Superseded |

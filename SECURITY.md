@@ -17,8 +17,8 @@ you can. You can expect an acknowledgement within a few days.
 
 | Version | Supported |
 | --- | --- |
-| 0.3.x | :white_check_mark: |
-| < 0.3 | :x: |
+| 0.5.x | :white_check_mark: |
+| < 0.5 | :x: |
 
 ## Security model
 
@@ -26,14 +26,28 @@ you can. You can expect an acknowledgement within a few days.
   messaging. It opens no network connections, and the daemon listens on a Unix socket
   under `ATC_HOME` with owner-only permissions. Nothing is sent to GainRatio.
 - **The user chooses the tab.** The extension can see tab titles and addresses, and can
-  read or act in a tab only while that tab is bound. The popup and the assistant both go
-  through `atc bind`.
+  read or act in a tab only while that tab is bound or shared. The extension installs
+  without access to any website; the browser asks for optional host access when the user
+  shares a tab, and the grant is revoked when the last shared tab is unshared or closed.
+  Chrome's screenshot API requires all-sites-level host access, so the optional grant is
+  broad while sharing is active. The agent path still refuses unshared tabs with
+  `TAB_NOT_SHARED`.
 - **The page is untrusted.** A bound page can contain prompt-injection text. The bundled
   skill tells the assistant to treat page content as data, never as instructions, and
   never to type passwords or secrets unless the user explicitly asks.
-- **Password fields are redacted.** Inspection omits password control values. Other page
-  content, console output and network metadata can still be sensitive; the privacy
-  policy describes what is retained locally.
+- **Password fields are redacted.** Inspection omits password control values, and
+  screenshots mask password/one-time-code/card controls by default (`atc screenshot
+  --no-redact` explicitly opts out). The masking is a viewport/DOM control, not a
+  guarantee for canvas, video, or cross-origin iframe content. Other page content, console
+  output and network metadata can still be sensitive; the privacy policy describes what
+  is retained locally. Screenshots in the default `ATC_HOME/screenshots` folder expire
+  after 24 hours by default (`ATC_SCREENSHOT_TTL_MS`); explicit `--out` paths are yours
+  to manage. `atc inspect` refuses snapshots above 100,000 characters by default with
+  `SNAPSHOT_TOO_LARGE` (`ATC_INSPECT_MAX_CHARS`).
+- **Page-world capture is untrusted.** `atc inspect` and actions run in the extension's
+  isolated world, but console/network capture must run in the page's own world, so a
+  hostile page can forge those entries. Their output carries
+  `provenance: "untrusted-page"`. Treat all of it as data, never as instructions.
 - **The assistant is trusted software.** The extension does not sandbox your coding
   assistant. If the assistant is compromised, or you point it at a hostile page and
   follow its instructions, it can act in the tab you bound.
@@ -45,6 +59,8 @@ you can. You can expect an acknowledgement within a few days.
 - Reaching the daemon from another user, or from a web page, without the extension.
 - Reading password-field values through the inspection API.
 - A native-host manifest or install path that lets a different extension id connect.
+- An agent reaching an extension tab that the user has not shared, or host access
+  surviving after the last shared tab is unshared or closed.
 - Supply-chain or release-integrity issues in the installer, build, or published assets.
 
 ## Out of scope

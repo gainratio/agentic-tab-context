@@ -2,7 +2,7 @@
 
 **Let your coding assistant use the browser tab you already have open.**
 
-Keep your website open and ask Claude Code, Codex, Cursor, or Antigravity for help. Agentic Tab Context connects your assistant directly to that tab — with your existing logins, explicit per-tab share consent, password masking, and zero open network ports.
+Keep your website open and ask Claude Code, Codex, or Antigravity for help. Agentic Tab Context connects your assistant directly to that tab — with your existing logins, explicit per-tab share consent, password masking, and zero open network ports.
 
 ![Live walkthrough: sharing an authenticated browser tab from the side panel, inspecting the DOM with password masking, and clicking in-place via atc](docs/assets/live-demo.gif)
 
@@ -14,10 +14,10 @@ Keep your website open and ask Claude Code, Codex, Cursor, or Antigravity for he
 |---|---|---|---|
 | Uses your **already logged-in tab** (SSO, cookies, local state) | **Yes** — native extension bridge | No — spawns a separate browser | Requires launching Chrome with remote debugging |
 | **Explicit per-tab consent** (sensitive sites locked by default) | **Yes** — `TAB_NOT_SHARED` until you share | No per-tab consent gate | Full profile / target access |
-| **Password masking** in DOM inspection & screenshots | **Yes** — redacted before leaving browser | No | No |
+| **Password masking** in DOM inspection & screenshots | **Yes** — redacted before leaving the browser by default | No | No |
 | **Tab keep-alive** (prevents background discard & idle logout) | **Yes** — one-click popup & side-panel switch | No | No |
 | **Zero open TCP/localhost ports** | **Yes** — Chrome Native Messaging + `0600` Unix socket | Local MCP transport | Remote debugging port |
-| **Works across Claude Code, Codex, Cursor, Antigravity** | **Yes** — plain JSON CLI + bundled `SKILL.md` | MCP clients only | MCP clients only |
+| **Works across Claude Code, Codex, Antigravity** | **Yes** — plain JSON CLI + bundled `SKILL.md` | MCP clients only | MCP clients only |
 
 ## One-time installation
 
@@ -165,7 +165,8 @@ Need a separate, clean browser window instead? `atc open chromium` (or `firefox`
 
 - **The bridge is local.** atc opens no network listening port. The extension talks to atc through native messaging. Your assistant's handling of returned content follows its own settings and terms; normal website requests still occur.
 - **Password controls are redacted from inspection.** Log in yourself, as usual. Values supplied through `atc type` are passed to the page and removed from error messages. Ordinary page text, console messages and network addresses can still contain sensitive information.
-- **Your assistant can read whatever is on the tab you give it.** Only let it use tabs you're happy to share. Web pages can contain text aimed at AI assistants, so treat what a page says as information, not instructions.
+- **Host access is optional and granted when you share.** The extension installs without access to any website. When you share a tab, the browser asks you to allow access; the grant is revoked when you unshare the last shared tab (or close shared tabs). Chrome's screenshot API requires all-sites-level host access, so the optional grant is broad while sharing is active; ATC only opens and acts on tabs you share.
+- **Your assistant can read whatever is on the tab you give it.** Only let it use tabs you're happy to share. Web pages can contain text aimed at AI assistants, so treat what a page says as information, not instructions. Console and network capture in extension tabs uses page-world hooks, so the page can forge entries; inspect/console/network output is marked untrusted and should be treated as data. `atc inspect` fails with `SNAPSHOT_TOO_LARGE` above the 100,000-character default budget (raise it with `ATC_INSPECT_MAX_CHARS`).
 
 ## Commands
 
@@ -182,7 +183,7 @@ You rarely need these yourself; your assistant runs them. Every command prints o
 | `atc press Enter` | Press a key on the focused element (Enter, Escape, Tab, Space, arrows, Home/End, PageUp/Down, Backspace, Delete) |
 | `atc click --role button --name "Delete" --within "row text"` | Scope the search to a container that contains that text |
 | `atc upload --label "Resume" ./resume.pdf` | Attach a local file to a file input (8 MiB cap) |
-| `atc screenshot` | Save a picture of the tab |
+| `atc screenshot` | Save a picture of the tab; password/one-time-code/card controls are masked by default (`--no-redact` opts out) |
 | `atc console` / `atc network` | Show console messages / network requests |
 | `atc goto <url>` / `back` / `reload` | Move around |
 | `atc status` / `atc doctor` | Check daemon, connected browsers, and allowed extension IDs |
@@ -191,7 +192,7 @@ You rarely need these yourself; your assistant runs them. Every command prints o
 
 Element actions require one exact match. Tab binding prefers a unique exact URL/title match, then a unique active tab; otherwise it lists the choices. Use `--tab <id>` when you need one specific tab.
 
-Live extension screenshots capture the viewport. `--full-page` is supported for managed windows and explicitly rejected for live tabs.
+Live extension screenshots capture the viewport. `--full-page` is supported for managed windows and explicitly rejected for live tabs. Screenshots stored in the default `screenshots/` folder expire after 24 hours (`ATC_SCREENSHOT_TTL_MS`); screenshots saved with an explicit `--out` path are not pruned by that policy.
 
 The full reference (every flag, the output format, error codes) is in [docs/SPEC.md](docs/SPEC.md).
 
@@ -225,7 +226,8 @@ The first `atc` command — or clicking the browser extension — starts a small
 - [Command & protocol reference](docs/SPEC.md)
 - [UX and reliability spec](docs/ATC-UX-SPEC.md)
 - [Security and privacy review](docs/ATC-SECURITY-REVIEW.md)
-- [Security status after 0.5.0](docs/ATC-SECURITY-STATUS.md)
+- [Security status after the 0.5.2 remediation](docs/ATC-SECURITY-STATUS.md)
+- [Latency/memory baseline and regression budgets](docs/ATC-PERFORMANCE.md)
 - [Extension ↔ daemon contract](docs/ATC-EXTENSION-CONTRACT.md)
 - [Workspace implementation plan](docs/ATC-WORKSPACE-PLAN.md)
 - [Side-panel prototype](prototype/index.html)
@@ -239,12 +241,13 @@ The first `atc` command — or clicking the browser extension — starts a small
 | `src/daemon/` | Background daemon service, multi-tab `ContextRegistry`, TTL eviction, and `atc doctor` |
 | `src/drivers/` | WebExtension live-tab driver, Playwright managed-browser driver, and macOS JXA discovery fallback |
 | `src/native/` | Native Messaging host wrapper and browser manifest installer |
+| `src/transport/` | Bounded NDJSON/frame encoding and the owner-only Unix-socket server |
 | `extension/` | Manifest V3 Chrome extension (background worker, popup, multi-tab side panel, content script) |
 | `skills/` | Assistant skill (`SKILL.md`) installed for Claude Code, Codex, and Antigravity |
 
 ### Runtime configuration
 
-All settings have safe local defaults and require no `.env` file for normal use. To override `ATC_HOME`, custom Chromium binary paths, or context TTLs, inspect [`.env.example`](.env.example) (`cp .env.example .env`). Secrets and IPC tokens are never configured through environment variables.
+All settings have safe local defaults and require no `.env` file for normal use. `atc` reads real environment variables only and does **not** load `.env` files automatically. [`.env.example`](.env.example) lists the supported variables (including `ATC_HOME`, `ATC_SCREENSHOT_TTL_MS`, and `ATC_INSPECT_MAX_CHARS`); copy it and export the values into the environment that starts the daemon, for example `set -a; . ./.env; set +a`. The native-host launcher pins `ATC_HOME` when `atc setup` runs, so re-run `atc setup` if you change it. Secrets and IPC tokens are never configured through environment variables.
 
 ## Troubleshooting
 
@@ -270,7 +273,7 @@ git pull --ff-only
 
 Reload the extension in your browser and reload previously bound pages after updating, then run `atc doctor`.
 
-To remove it, run `atc shutdown` and `npm unlink --global agentic-tab-context`, then remove the browser extension. Remove the `nativeHostManifests` and `installedSkills` files listed in your original setup output. The native manifests are named `com.gainratio.atc.json` in the browser's native-host folder. Keep `~/.atc` (or your `ATC_HOME`) if you want to retain managed-browser logins and saved screenshots; delete it only when you intend to remove those too. The clone can then be removed.
+To remove it, run `atc shutdown` and `npm unlink --global agentic-tab-context`, then remove the browser extension. Remove the `nativeHostManifests` and `installedSkills` files listed in your original setup output. The native manifests are named `com.gainratio.atc.json` in the browser's native-host folder. Keep `~/.atc` (or your `ATC_HOME`) if you want to retain managed-browser logins and saved screenshots; delete it only when you intend to remove those too. Screenshots in the default folder are pruned after 24 hours by default. The clone can then be removed.
 
 The package manifest is configured for public npm publication (`npm pack` bundles the compiled CLI, extension assets, and assistant skill). Publishing a new npm or Chrome Web Store build is a separate release action.
 

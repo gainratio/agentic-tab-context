@@ -107,7 +107,6 @@ ATCUI.handleRowMain = function handleRowMain(row) {
   if (row.shared) return void ATCUI.activateRow(row);
   if (ATCState.isSelectable(row)) return ATCUI.toggleSelection(row.id);
   if (row.sensitive && row.supported) return ATCUI.focusSensitiveShare(row);
-  if (row.needsAccess) return ATCUI.showToast("This site needs host access before it can be shared.");
   ATCUI.showToast("This page type can't be shared.");
 };
 

@@ -14,6 +14,15 @@ import { resolveExecutable } from "../../src/drivers/playwright/executables.js";
 import { EXTENSION_DIR, extensionIdFromKey, extensionManifest, hostManifest, writeLauncher } from "../../src/native/install.js";
 import { ROOT, type CliResult, type Json, cli, eventually } from "../helpers/cli.js";
 import { type FixtureServer, startFixtureServer } from "../helpers/fixture-server.js";
+import { grantExtensionHostAccess } from "../helpers/host-access.js";
+
+declare const chrome: {
+  permissions: {
+    getAll(): Promise<{ origins: string[]; permissions: string[] }>;
+    contains(query: { origins: string[] }): Promise<boolean>;
+  };
+};
+
 
 let home: string;
 let userDataDir: string;
@@ -39,6 +48,16 @@ async function launchWithExtension(): Promise<BrowserContext> {
     ...(executablePath ? { executablePath } : {}),
     args: [`--disable-extensions-except=${EXTENSION_DIR}`, `--load-extension=${EXTENSION_DIR}`],
   });
+}
+
+function fixtureHostPattern(): string {
+  const url = new URL(fixtures.baseUrl);
+  return `${url.protocol}//${url.hostname}/*`;
+}
+
+const HOST_SCOPE = ["<all_urls>"];
+function grantHostAccess(): Promise<void> {
+  return grantExtensionHostAccess(context, extensionIdFromKey(extensionManifest().key), HOST_SCOPE);
 }
 
 const fixtureTabs = (): Promise<CliResult> => atc("tabs", "--query", "Fixture App", "--browser", "chromium");
@@ -76,6 +95,16 @@ describe("browser extension end to end", () => {
     const listed = await eventually(fixtureTabs, (r) => tabsOf(r).length === 1);
     expect(tabsOf(listed)[0]).toMatchObject({ source: "extension", browser: "chromium", title: "Fixture App" });
     expect(String(tabsOf(listed)[0]?.tabId)).toMatch(/^ext:chromium-[0-9a-f]{8}:\d+$/);
+  });
+
+  it("installs with no site access, then grants only the fixture origin for later real operations", async () => {
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    const installed = await worker.evaluate(() => chrome.permissions.getAll());
+    expect(installed.origins).toEqual([]);
+    expect([...installed.permissions].sort()).toEqual(["alarms", "nativeMessaging", "scripting", "sidePanel", "storage", "tabs"]);
+    const pattern = fixtureHostPattern();
+    await grantHostAccess();
+    expect(await worker.evaluate((host) => chrome.permissions.contains({ origins: [host] }), pattern)).toBe(true);
   });
 
   it("binds to it instead of opening a new tab", async () => {
@@ -117,7 +146,7 @@ describe("browser extension end to end", () => {
     await page.locator("#password-fixture").evaluate((element) => element.remove());
   });
 
-  it("masks secret fields for a redacted screenshot and removes the mask afterwards", async () => {
+  it("masks secret fields for a default screenshot and removes the mask afterwards", async () => {
     await page.evaluate(() => {
       const input = document.createElement("input");
       input.type = "password";
@@ -126,7 +155,7 @@ describe("browser extension end to end", () => {
       document.body.append(input);
     });
     try {
-      const shot = await atc("screenshot", "--redact");
+      const shot = await atc("screenshot");
       expect(shot.json).toMatchObject({ ok: true });
       expect(await page.locator("[data-atc-redact]").count()).toBe(0);
       const data = `data:image/png;base64,${readFileSync(String(shot.json.path)).toString("base64")}`;
@@ -144,6 +173,35 @@ describe("browser extension end to end", () => {
       expect(pixel).toEqual([17, 17, 17]);
     } finally {
       await page.locator("#redact-fixture").evaluate((element) => element.remove());
+    }
+  });
+
+  it("leaves secret fields visible only with explicit --no-redact", async () => {
+    await page.evaluate(() => {
+      const input = document.createElement("input");
+      input.type = "password";
+      input.id = "no-redact-fixture";
+      input.style.cssText = "position:fixed;left:10px;top:10px;width:220px;height:48px;background:rgb(0,128,0);border:0;z-index:10";
+      document.body.append(input);
+    });
+    try {
+      const shot = await atc("screenshot", "--no-redact");
+      expect(shot.json).toMatchObject({ ok: true, redacted: false });
+      const data = `data:image/png;base64,${readFileSync(String(shot.json.path)).toString("base64")}`;
+      const pixel = await page.evaluate(async (url) => {
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const drawing = canvas.getContext("2d")!;
+        drawing.drawImage(image, 0, 0);
+        return [...drawing.getImageData(60, 30, 1, 1).data].slice(0, 3);
+      }, data);
+      expect(pixel).toEqual([0, 128, 0]);
+    } finally {
+      await page.locator("#no-redact-fixture").evaluate((element) => element.remove());
     }
   });
 
@@ -319,6 +377,8 @@ describe("side panel end to end", () => {
     const row = panel.locator("#tab-list [data-tab-id]").filter({ hasText: "Pricing" }).first();
     await row.locator("[data-select-id]").check();
     await panel.locator("#share-selected").click();
+    await grantHostAccess();
+    await panel.bringToFront();
     await panel.locator("#inline-share").click();
 
     const shared = await eventually(() => atc("bindings"), (r) => Array.isArray(r.json.bindings) && (r.json.bindings as Json[]).some((binding) => String(binding.title) === "Pricing"));
@@ -347,6 +407,7 @@ describe("side panel end to end", () => {
     await row.locator("button[data-unshare-tab]").click();
     const unshared = await eventually(() => atc("bindings"), (r) => Array.isArray(r.json.bindings) && !(r.json.bindings as Json[]).some((entry) => entry.context === binding?.context));
     expect((unshared.json.bindings as Json[]).some((entry) => entry.context === binding?.context)).toBe(false);
+    expect(await worker.evaluate((host) => chrome.permissions.contains({ origins: [host] }), fixtureHostPattern())).toBe(false);
     const cleaned = await worker.evaluate(async (tabId: number) => {
       const tab = await (globalThis as unknown as { chrome: { tabs: { get(id: number): Promise<{ autoDiscardable?: boolean }> } } }).chrome.tabs.get(tabId);
       const alarm = await (globalThis as unknown as { chrome: { alarms: { get(name: string): Promise<{ name: string } | undefined> } } }).chrome.alarms.get("atc-keepalive");
@@ -356,6 +417,8 @@ describe("side panel end to end", () => {
 
     await row.locator("[data-select-id]").check();
     await panel.locator("#share-selected").click();
+    await grantHostAccess();
+    await panel.bringToFront();
     await panel.locator("#inline-share").click();
     await eventually(() => atc("bindings"), (r) => Array.isArray(r.json.bindings) && (r.json.bindings as Json[]).length === 1);
 
@@ -407,6 +470,8 @@ describe("multi-tab side panel end to end", () => {
     const count = await selectable.count();
     for (let index = 0; index < count; index += 1) await selectable.nth(index).check();
     await panel.locator("#share-selected").click();
+    await grantHostAccess();
+    await panel.bringToFront();
     await panel.locator("#share-confirm").click();
 
     const shared = await eventually(() => atc("bindings"), (r) => Array.isArray(r.json.bindings) && (r.json.bindings as Json[]).length === 2);

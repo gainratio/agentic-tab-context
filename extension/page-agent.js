@@ -17,7 +17,7 @@ globalThis.__atcAgent =
         bufferByteCap: 262144,
 
         run(op) {
-          if (op.op === "inspect") return this.inspect();
+          if (op.op === "inspect") return this.inspect(op);
           if (op.op === "act") return this.act(op);
           if (op.op === "press") return this.press(op);
           if (op.op === "upload") return this.upload(op);
@@ -78,9 +78,17 @@ globalThis.__atcAgent =
           if (["heading", "button", "link", "checkbox", "radio"].includes(role) && this.name(el)) return [`- ${role} ${name}`];
           return el.children.length === 0 && this.text(el) ? [`- text: ${this.text(el)}`] : [];
         },
-        inspect() {
+        inspect(op) {
+          const LIMIT = 100000;
+          const requested = Number(op && op.maxChars);
+          const limit = Number.isSafeInteger(requested) && requested > 0 ? requested : LIMIT;
           const lines = this.elements(document.body).filter((el) => this.visible(el)).flatMap((el) => this.describe(el));
-          return { url: location.href, title: document.title, aria: lines.join("\n"), provenance: "untrusted-page" };
+          const aria = lines.join("\n");
+          if (aria.length > limit) {
+            return { ok: false, error: "SNAPSHOT_TOO_LARGE", length: aria.length, limit,
+              message: `page snapshot is ${aria.length} characters; the limit is ${limit}. Set ATC_INSPECT_MAX_CHARS to raise it.` };
+          }
+          return { url: location.href, title: document.title, aria, provenance: "untrusted-page" };
         },
         elements(root = document) {
           const elements = root ? [...root.querySelectorAll("*")] : [];

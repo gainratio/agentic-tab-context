@@ -22,6 +22,7 @@ function workerHarness() {
     chrome: {
       storage: { session: { get: async () => ({ ...data }), set: async (value: Record<string, unknown>) => Object.assign(data, value) } },
       alarms: { create: async () => undefined, clear: async () => undefined, onAlarm: event("onAlarm") },
+      permissions: { getAll: async () => ({ origins: [], permissions: [] }), remove: async () => true },
       runtime: { onInstalled: event("onInstalled"), onStartup: event("onStartup"), onMessage: event("onMessage") },
       tabs: { get: async (id: number) => ({ id, url: "https://example.com/" }), update: async () => undefined, onUpdated: event("onUpdated"), onCreated: event("onCreated"), onRemoved: event("onRemoved"), onMoved: event("onMoved"), onReplaced: event("onReplaced"), onActivated: event("onActivated") },
       windows: { onFocusChanged: event("onFocusChanged") },
@@ -38,6 +39,7 @@ function workerHarness() {
   });
   vm.runInContext(source("sw/page.js"), context);
   vm.runInContext(source("sw/keepalive.js"), context);
+  vm.runInContext(source("sw/permissions.js"), context);
   vm.runInContext(`globalThis.runCommand = async (message) => {
     await setWatched(message.tabId, true);
     await runPageOp(message.tabId, {op:"watch"});

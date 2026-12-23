@@ -7,12 +7,14 @@ import { dirname, join } from "node:path";
 import { assertSafeScreenshotPath, assertSafeUploadPath } from "../contracts/path-policy.js";
 import type { Method, OkResponse, Paths } from "../contracts/protocol.js";
 import type { ActionResult, BrowserDriver, BrowserSession, TabContext } from "../contracts/types.js";
-import { truncateLogEntry, trimLogBuffer } from "../drivers/playwright/logs.js";
 import { type KeepAliveTracker, assertSessionAlive, keepAliveCommand } from "./keepalive.js";
+import { assertSnapshotFits, resolveInspectMaxChars, resolveScreenshotTtlMs } from "./limits.js";
+import { redactEntries } from "./log-shape.js";
 import { type Params, optionalBoolean, optionalNonNegativeInteger, optionalString, requireString, requireTarget } from "./params.js";
 import { redactText, redactUrl } from "./redaction.js";
 import type { ContextRegistry } from "./registry.js";
 import { fileTimestamp } from "./responses.js";
+import { pruneScreenshots } from "./screenshot-retention.js";
 import { isRelativeUrl, resolveGotoUrl } from "./url.js";
 
 export interface Resolved {
@@ -100,36 +102,47 @@ export class PageCommands {
   }
 
   private async inspect(params: Params): Promise<OkResponse> {
+    const maxChars = resolveInspectMaxChars(this.deps.env);
     const { ctx, driver, session } = this.deps.resolve(params);
-    const state = await driver.inspect(session);
+    const state = await driver.inspect(session, maxChars > 0 ? maxChars : Number.MAX_SAFE_INTEGER);
     this.deps.registry.updateLocation(ctx.id, { url: state.url, title: state.title });
     this.deps.keepAlive.observeUrl(ctx.id, state.url);
+    const aria = redactText(state.aria);
+    assertSnapshotFits(aria, maxChars);
     return {
       ok: true,
       context: ctx.id,
       url: redactUrl(state.url),
       title: redactText(state.title),
-      aria: redactText(state.aria),
+      aria,
       provenance: state.provenance ?? "untrusted-page",
     };
   }
 
   private async screenshot(params: Params): Promise<OkResponse> {
     const out = optionalString(params, "out");
+    const redact = optionalBoolean(params, "redact") ?? true;
     const { ctx, driver, session } = this.deps.resolve(params);
     const path = out !== undefined
       ? assertSafeScreenshotPath(out)
       : join(this.deps.paths.screenshots, `${ctx.id}-${fileTimestamp(this.deps.now())}.png`);
     await mkdir(dirname(path), { recursive: true });
-    const result = await driver.screenshot(session, path, optionalBoolean(params, "fullPage") ?? false, optionalBoolean(params, "redact") ?? false);
-    return { ok: true, context: ctx.id, path: result.path, bytes: result.bytes };
+    const result = await driver.screenshot(session, path, optionalBoolean(params, "fullPage") ?? false, redact);
+    await pruneScreenshots(this.deps.paths.screenshots, this.deps.now(), resolveScreenshotTtlMs(this.deps.env));
+    return { ok: true, context: ctx.id, path: result.path, bytes: result.bytes, redacted: redact };
   }
 
   private async logEntries(params: Params, fetch: EntriesOp): Promise<OkResponse> {
     const since = optionalNonNegativeInteger(params, "since") ?? 0;
     const { ctx, driver, session } = this.deps.resolve(params);
     const entries = await fetch(driver, session, since);
-    return { ok: true, context: ctx.id, entries: redactEntries(entries), next: entries.at(-1)?.seq ?? since };
+    return {
+      ok: true,
+      context: ctx.id,
+      entries: redactEntries(entries),
+      next: entries.at(-1)?.seq ?? since,
+      provenance: "untrusted-page",
+    };
   }
 
   private async press(params: Params): Promise<OkResponse> {
@@ -162,19 +175,4 @@ export class PageCommands {
 async function currentUrl({ ctx, driver, session }: Resolved): Promise<string | undefined> {
   const loc = await driver.location(session);
   return loc.url === "" ? ctx.url : loc.url;
-}
-
-function redactEntries<T extends { seq: number }>(entries: readonly T[]): Array<Record<string, unknown>> {
-  const shaped = entries.map((entry) => {
-    const raw = entry as Record<string, unknown>;
-    const redacted = {
-      ...raw,
-      ...(typeof raw.text === "string" ? { text: redactText(raw.text) } : {}),
-      ...(typeof raw.url === "string" ? { url: redactUrl(raw.url) } : {}),
-      ...(typeof raw.failure === "string" ? { failure: redactText(raw.failure) } : {}),
-    };
-    return truncateLogEntry(redacted as T) as Record<string, unknown>;
-  });
-  trimLogBuffer(shaped);
-  return shaped;
 }

@@ -50,8 +50,8 @@ ATCUI.markSelectable = function markSelectable(checkbox, row) {
   checkbox.disabled = !selectable;
   checkbox.setAttribute("aria-label", `Select ${row.title} from ${row.host} for sharing`);
   if (selectable) return;
-  checkbox.title = row.unsupported ? "Unsupported pages can't be shared" : "This site needs host access before it can be shared";
-  checkbox.setAttribute("aria-label", `${row.title} can't be shared because ${row.unsupported ? "this page is unsupported" : "host access is missing"}`);
+  checkbox.title = row.unsupported ? "Unsupported pages can't be shared" : "Selecting this tab will ask the browser for site access";
+  checkbox.setAttribute("aria-label", `${row.title} can't be shared because this page is unsupported`);
 };
 
 ATCUI.markUnshare = function markUnshare(checkbox, row) {
@@ -102,7 +102,7 @@ ATCUI.describeRowAction = function describeRowAction(row) {
   if (row.shared) return row.activeTarget ? `${row.title} is the active target` : `Make ${row.title} from ${row.host} the active target`;
   if (row.sensitive && row.supported) return `${row.title} is a locked sensitive tab from ${row.host}. Choose Share to review it.`;
   if (row.unsupported) return `${row.title} can't be shared because this page is unsupported`;
-  if (row.needsAccess) return `${row.title} needs host access before it can be shared`;
+  if (row.needsAccess) return `${row.title} will ask for site access when shared`;
   return `Select ${row.title} from ${row.host} for sharing`;
 };
 

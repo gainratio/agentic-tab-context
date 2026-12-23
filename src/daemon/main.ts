@@ -11,7 +11,9 @@ import { ExtensionDriver } from "../drivers/extension/driver.js";
 import { createDriver } from "../drivers/index.js";
 import { MacosTabDriver } from "../drivers/macos/driver.js";
 import type { RunningServer } from "../transport/unix-server.js";
+import { resolveScreenshotTtlMs } from "./limits.js";
 import { ContextRegistry } from "./registry.js";
+import { pruneScreenshots } from "./screenshot-retention.js";
 import { startServer } from "./server.js";
 import { DaemonService } from "./service.js";
 
@@ -131,10 +133,19 @@ async function serve(paths: Paths, service: DaemonService, bridge: ExtensionBrid
   log("started", { socket: paths.socket, extensionSocket: paths.extensionSocket });
 }
 
+async function pruneOldScreenshots(paths: Paths): Promise<void> {
+  try {
+    await pruneScreenshots(paths.screenshots, new Date(), resolveScreenshotTtlMs(process.env));
+  } catch {
+    // A bad optional env value is reported by the screenshot command; startup still works.
+  }
+}
+
 export async function runDaemon(): Promise<void> {
   const paths = resolvePaths();
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
   const log = createLogger(paths);
+  await pruneOldScreenshots(paths);
   const bridge = new ExtensionBridge();
   try {
     await serve(paths, buildService(paths, bridge), bridge, log);
