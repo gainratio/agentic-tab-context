@@ -4,9 +4,12 @@
  */
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { assertSafeScreenshotPath, assertSafeUploadPath } from "../contracts/path-policy.js";
+import { assertSafeScreenshotPath, assertSafeUploadPath, assertScreenshotRetentionBoundary } from "../contracts/path-policy.js";
 import type { Method, OkResponse, Paths } from "../contracts/protocol.js";
-import type { ActionResult, BrowserDriver, BrowserSession, TabContext } from "../contracts/types.js";
+import type { ActionRiskRequest, ActionResult, BrowserDriver, BrowserSession, TabContext } from "../contracts/types.js";
+import { assertActionEffect, guardAction, recordAction } from "./action-guard.js";
+import type { AuditTrail } from "./audit.js";
+import type { ConfirmationStore } from "./confirmations.js";
 import { type KeepAliveTracker, assertSessionAlive, keepAliveCommand } from "./keepalive.js";
 import { assertSnapshotFits, resolveInspectMaxChars, resolveScreenshotTtlMs } from "./limits.js";
 import { redactEntries } from "./log-shape.js";
@@ -15,6 +18,7 @@ import { redactText, redactUrl } from "./redaction.js";
 import type { ContextRegistry } from "./registry.js";
 import { fileTimestamp } from "./responses.js";
 import { pruneScreenshots } from "./screenshot-retention.js";
+import { describeTarget } from "../drivers/target.js";
 import { isRelativeUrl, resolveGotoUrl } from "./url.js";
 
 export interface Resolved {
@@ -35,6 +39,8 @@ export interface PageDeps {
   env?: NodeJS.ProcessEnv;
   now: () => Date;
   resolve: (params: Params) => Resolved;
+  confirmations: ConfirmationStore;
+  audit?: AuditTrail;
 }
 
 /** Record the tab's latest URL/title; a stale value in `atc list` is harmless, so failures are ignored. */
@@ -60,16 +66,16 @@ export class PageCommands {
   handlers(): Record<PageMethod, Handler> & Partial<Record<Method, Handler>> {
     return {
       goto: (p) => this.goto(p),
-      back: (p) => this.navigate(p, (d, s) => d.back(s)),
-      forward: (p) => this.navigate(p, (d, s) => d.forward(s)),
-      reload: (p) => this.navigate(p, (d, s) => d.reload(s)),
+      back: (p) => this.navigate(p, (d, s) => d.back(s), undefined, { action: "navigate" }, "back"),
+      forward: (p) => this.navigate(p, (d, s) => d.forward(s), undefined, { action: "navigate" }, "forward"),
+      reload: (p) => this.navigate(p, (d, s) => d.reload(s), undefined, { action: "navigate" }, "reload"),
       inspect: (p) => this.inspect(p),
       screenshot: (p) => this.screenshot(p),
       console: (p) => this.logEntries(p, (d, s, since) => d.console(s, since)),
       network: (p) => this.logEntries(p, (d, s, since) => d.network(s, since)),
-      click: (p) => this.act(p, (d, s, r) => d.click(s, requireTarget(r))),
-      type: (p) => this.act(p, (d, s, r) => d.type(s, requireTarget(r), requireString(r, "value"))),
-      select: (p) => this.act(p, (d, s, r) => d.select(s, requireTarget(r), requireString(r, "value"))),
+      click: (p) => this.act(p, "click", (d, s, r) => d.click(s, requireTarget(r))),
+      type: (p) => this.act(p, "type", (d, s, r) => d.type(s, requireTarget(r), requireString(r, "value"))),
+      select: (p) => this.act(p, "select", (d, s, r) => d.select(s, requireTarget(r), requireString(r, "value"))),
       ...this.pageActions(),
     };
   }
@@ -87,13 +93,14 @@ export class PageCommands {
     const resolved = this.deps.resolve(params);
     const base = isRelativeUrl(url) ? await currentUrl(resolved) : undefined;
     const target = resolveGotoUrl(url, base);
-    const res = await this.navigate(params, (d, s) => d.navigate(s, target), resolved);
+    const res = await this.navigate(params, (d, s) => d.navigate(s, target), resolved, { action: "navigate", url: target });
     this.deps.keepAlive.recordIntentionalUrl(resolved.ctx.id, typeof res.url === "string" ? res.url : target);
     return res;
   }
 
-  private async navigate(params: Params, op: DriverOp<void>, pre?: Resolved): Promise<OkResponse> {
+  private async navigate(params: Params, op: DriverOp<void>, pre?: Resolved, risk?: ActionRiskRequest, method = "goto"): Promise<OkResponse> {
     const { ctx, driver, session } = pre ?? this.deps.resolve(params);
+    await guardAction({ params, resolved: { ctx, driver, session }, method, request: risk ?? { action: "navigate" }, confirmations: this.deps.confirmations, ...(this.deps.audit === undefined ? {} : { audit: this.deps.audit }) });
     await op(driver, session, params);
     const loc = await driver.location(session);
     this.deps.registry.updateLocation(ctx.id, loc);
@@ -109,14 +116,7 @@ export class PageCommands {
     this.deps.keepAlive.observeUrl(ctx.id, state.url);
     const aria = redactText(state.aria);
     assertSnapshotFits(aria, maxChars);
-    return {
-      ok: true,
-      context: ctx.id,
-      url: redactUrl(state.url),
-      title: redactText(state.title),
-      aria,
-      provenance: state.provenance ?? "untrusted-page",
-    };
+    return inspectResponse(ctx.id, state, aria);
   }
 
   private async screenshot(params: Params): Promise<OkResponse> {
@@ -124,8 +124,9 @@ export class PageCommands {
     const redact = optionalBoolean(params, "redact") ?? true;
     const { ctx, driver, session } = this.deps.resolve(params);
     const path = out !== undefined
-      ? assertSafeScreenshotPath(out)
+      ? assertSafeScreenshotPath(out, this.deps.paths.screenshots)
       : join(this.deps.paths.screenshots, `${ctx.id}-${fileTimestamp(this.deps.now())}.png`);
+    assertScreenshotRetentionBoundary(out, path, this.deps.paths.screenshots, optionalBoolean(params, "allowOutside") === true);
     await mkdir(dirname(path), { recursive: true });
     const result = await driver.screenshot(session, path, optionalBoolean(params, "fullPage") ?? false, redact);
     await pruneScreenshots(this.deps.paths.screenshots, this.deps.now(), resolveScreenshotTtlMs(this.deps.env));
@@ -149,8 +150,10 @@ export class PageCommands {
     const key = requireString(params, "key");
     const resolved = this.deps.resolve(params);
     await assertSessionAlive(resolved, this.deps.registry, this.deps.keepAlive);
+    await guardAction({ params, resolved, method: "press", request: { action: "press", key }, confirmations: this.deps.confirmations, ...(this.deps.audit === undefined ? {} : { audit: this.deps.audit }) });
     const result = await resolved.driver.press(resolved.session, key);
     await refreshLocation(this.deps.registry, resolved.ctx.id, resolved.driver, resolved.session, this.deps.keepAlive);
+    assertActionEffect(result);
     return { ok: true, context: resolved.ctx.id, matched: result.matched, ...(result.effect === undefined ? {} : { effect: result.effect }) };
   }
 
@@ -158,20 +161,38 @@ export class PageCommands {
     const file = assertSafeUploadPath(requireString(params, "file"), this.deps.env);
     const resolved = this.deps.resolve(params);
     await assertSessionAlive(resolved, this.deps.registry, this.deps.keepAlive);
-    const result = await resolved.driver.upload(resolved.session, requireTarget(params), file);
+    const target = requireTarget(params);
+    await guardAction({ params, resolved, method: "upload", request: { action: "upload", target, label: describeTarget(target) }, confirmations: this.deps.confirmations, ...(this.deps.audit === undefined ? {} : { audit: this.deps.audit }) });
+    const result = await resolved.driver.upload(resolved.session, target, file);
     await refreshLocation(this.deps.registry, resolved.ctx.id, resolved.driver, resolved.session, this.deps.keepAlive);
+    assertActionEffect(result);
     return { ok: true, context: resolved.ctx.id, matched: result.matched, ...(result.effect === undefined ? {} : { effect: result.effect }) };
   }
 
-  private async act(params: Params, op: DriverOp<ActionResult>): Promise<OkResponse> {
+  private async act(params: Params, method: "click" | "type" | "select", op: DriverOp<ActionResult>): Promise<OkResponse> {
     const resolved = this.deps.resolve(params);
     await assertSessionAlive(resolved, this.deps.registry, this.deps.keepAlive);
+    const target = requireTarget(params);
+    await guardAction({ params, resolved, method, request: { action: method, target, label: describeTarget(target) }, confirmations: this.deps.confirmations, ...(this.deps.audit === undefined ? {} : { audit: this.deps.audit }) });
     const result = await op(resolved.driver, resolved.session, params);
     await refreshLocation(this.deps.registry, resolved.ctx.id, resolved.driver, resolved.session, this.deps.keepAlive);
+    recordAction(this.deps.audit, resolved, method, result, target);
+    assertActionEffect(result);
     return { ok: true, context: resolved.ctx.id, matched: result.matched, ...(result.effect === undefined ? {} : { effect: result.effect }) };
   }
 }
-
+function inspectResponse(context: string, state: Awaited<ReturnType<BrowserDriver["inspect"]>>, aria: string): OkResponse {
+  return {
+    ok: true,
+    context,
+    url: redactUrl(state.url),
+    title: redactText(state.title),
+    aria,
+    provenance: state.provenance ?? "untrusted-page",
+    frames: (state.frames ?? []).map((frame) => ({ ...frame, url: redactUrl(frame.url), title: redactText(frame.title) })),
+    unsupported: state.unsupported ?? [],
+  };
+}
 async function currentUrl({ ctx, driver, session }: Resolved): Promise<string | undefined> {
   const loc = await driver.location(session);
   return loc.url === "" ? ctx.url : loc.url;

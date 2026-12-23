@@ -59,8 +59,9 @@ function asDaemonUnavailable(error: unknown): unknown {
 /** Send one request to the daemon, starting it first if necessary. */
 export async function sendRequest(request: Request, paths: Paths, options: ClientOptions = {}): Promise<Response> {
   const timeout = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  const workspace = options.env?.ATC_WORKSPACE?.trim() || undefined;
   try {
-    return await exchange(paths.socket, request, timeout, readToken(paths));
+    return await exchange(paths.socket, request, timeout, readToken(paths), workspace);
   } catch (error) {
     if (!(error instanceof NoDaemon)) throw error;
   }
@@ -68,7 +69,7 @@ export async function sendRequest(request: Request, paths: Paths, options: Clien
   await spawnDaemon(paths, options);
   await waitForDaemon(paths, options);
   try {
-    return await exchange(paths.socket, request, timeout, readToken(paths));
+    return await exchange(paths.socket, request, timeout, readToken(paths), workspace);
   } catch (error) {
     throw asDaemonUnavailable(error);
   }

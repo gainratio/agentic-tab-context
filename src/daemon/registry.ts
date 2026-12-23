@@ -29,6 +29,7 @@ export interface NewContext {
   browser: BrowserName;
   profile: string;
   createdAt: string;
+  workspaceId?: string;
   source?: TabSource;
   tabId?: string;
 }
@@ -39,6 +40,7 @@ export interface RegistrySnapshot {
 }
 
 const MAX_ID_ATTEMPTS = 4096;
+export const DEFAULT_WORKSPACE = "default";
 
 export class ContextRegistry {
   private readonly statePath: string;
@@ -90,9 +92,9 @@ export class ContextRegistry {
 
   create(input: NewContext, session: BrowserSession): TabContext {
     const id = this.nextId();
-    const { browser, profile, createdAt, source, tabId } = input;
+    const { browser, profile, createdAt, workspaceId, source, tabId } = input;
     const ctx: TabContext = {
-      id, browser, status: "open", profile, createdAt,
+      id, workspaceId: workspaceId ?? DEFAULT_WORKSPACE, browser, status: "open", profile, createdAt,
       ...(source === undefined ? {} : { source }),
       ...(tabId === undefined ? {} : { tabId }),
     };

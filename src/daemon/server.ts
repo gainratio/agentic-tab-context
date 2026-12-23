@@ -87,7 +87,7 @@ async function dispatchParsed(
     return { id: parsed.id, response: { ok: false, error: "UNAUTHORIZED", message: "daemon authentication failed; restart atc" } };
   }
   const started = Date.now();
-  const { key, request } = service.route(parsed.request);
+  const { key, request } = service.route(parsed.request, parsed.workspace);
   const response = await queue.run(key, () => service.handle(request));
   options.onRequest?.(logEntry(parsed, response, Date.now() - started));
   return { id: parsed.id, response };
@@ -108,7 +108,16 @@ function parseEnvelope(line: string): RequestEnvelope | ResponseEnvelope {
   if (!isRecord(value.request) || typeof value.request.method !== "string") {
     return invalidEnvelope(id, "envelope request must be an object with a string method");
   }
-  return { id, request: value.request as unknown as Request, ...(typeof value.auth === "string" ? { auth: value.auth } : {}) };
+  return envelope(id, value.request, value.auth, value.workspace);
+}
+
+function envelope(id: number, request: unknown, auth: unknown, workspace: unknown): RequestEnvelope {
+  return {
+    id,
+    request: request as Request,
+    ...(typeof auth === "string" ? { auth } : {}),
+    ...(typeof workspace === "string" && workspace.trim() !== "" ? { workspace } : {}),
+  };
 }
 
 function invalidEnvelope(id: number, message: string): ResponseEnvelope {

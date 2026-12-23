@@ -7,6 +7,8 @@ import { dirname, resolve } from "node:path";
 import type { Locator } from "playwright-core";
 import { AtcError } from "../../contracts/errors.js";
 import type {
+  ActionRisk,
+  ActionRiskRequest,
   ActionResult,
   BrowserDriver,
   BrowserSession,
@@ -19,7 +21,8 @@ import type {
   Target,
 } from "../../contracts/types.js";
 import type { DriverOptions } from "../index.js";
-import { pageExpression, toPageState } from "../page-agent.js";
+import { pageExpression, toActionRisk, toPageState } from "../page-agent.js";
+import { observePlaywrightAction } from "./observe.js";
 import { describeTarget, resolveTarget } from "../target.js";
 import type { ManagedBrowser } from "./executables.js";
 import { ACTION_TIMEOUT_MS, type FailureContext, NAVIGATION_TIMEOUT_MS, guard, navFailure, navigation, selectOption, toAtcError } from "./helpers.js";
@@ -35,7 +38,6 @@ export class PlaywrightDriver implements BrowserDriver {
   private readonly sessions = new Map<string, SessionState>();
   private readonly keepAliveTimers = new Map<string, ReturnType<typeof setInterval>>();
   private readonly tabs: ManagedTabs;
-
   constructor(
     readonly name: ManagedBrowser,
     private readonly options: DriverOptions,
@@ -115,10 +117,10 @@ export class PlaywrightDriver implements BrowserDriver {
 
   press(session: BrowserSession, key: string): Promise<ActionResult> {
     const state = this.live(session);
-    return guard(state, { action: "press", code: "ACTION_FAILED" }, async () => {
+    return observePlaywrightAction(state.page, () => guard(state, { action: "press", code: "ACTION_FAILED" }, async () => {
       await state.page.keyboard.press(key);
       return { matched: 1 };
-    });
+    }));
   }
 
   upload(session: BrowserSession, target: Target, path: string): Promise<ActionResult> {
@@ -126,6 +128,13 @@ export class PlaywrightDriver implements BrowserDriver {
     return this.act(session, target, failure, async (locator) => {
       await locator.setInputFiles(path);
     });
+  }
+
+  async actionRisk(session: BrowserSession, request: ActionRiskRequest): Promise<ActionRisk> {
+    const state = this.live(session);
+    return guard(state, { action: "classify action", code: "ACTION_FAILED" }, async () =>
+      toActionRisk(JSON.parse(await state.page.evaluate<string>(pageExpression({ op: "risk", ...request }))) as unknown),
+    );
   }
 
 
@@ -182,7 +191,9 @@ export class PlaywrightDriver implements BrowserDriver {
   private async act(session: BrowserSession, target: Target, failure: FailureContext, perform: (locator: Locator) => Promise<void>): Promise<ActionResult> {
     const state = this.live(session);
     const scoped: FailureContext = { ...failure, action: `${failure.action} ${describeTarget(target)}` };
-    await guard(state, scoped, async () => perform(await resolveTarget(state.page, target)));
-    return { matched: 1 };
+    return observePlaywrightAction(state.page, async () => {
+      await guard(state, scoped, async () => perform(await resolveTarget(state.page, target)));
+      return { matched: 1 };
+    });
   }
 }

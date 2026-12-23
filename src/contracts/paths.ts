@@ -17,6 +17,7 @@ export function resolvePaths(env: NodeJS.ProcessEnv = process.env): Paths {
     profiles: join(home, "profiles"),
     screenshots: join(home, "screenshots"),
     daemonLog: join(home, "daemon.log"),
+    auditLog: join(home, "audit.log"),
     nativeHost: join(home, "native-host"),
   };
 }

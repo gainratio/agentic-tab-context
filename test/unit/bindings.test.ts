@@ -106,6 +106,7 @@ describe("bindings", () => {
       bindings: [
         {
           context: ids.extension,
+          workspaceId: "default",
           tabId: "ext:chrome-0a1b2c3d:101",
           browser: "chrome",
           source: "extension",
@@ -115,6 +116,7 @@ describe("bindings", () => {
         },
         {
           context: ids.managed,
+          workspaceId: "default",
           tabId: null,
           browser: "chromium",
           source: null,
@@ -124,6 +126,7 @@ describe("bindings", () => {
         },
         {
           context: ids.macos,
+          workspaceId: "default",
           tabId: "macos:safari:1:1",
           browser: "safari",
           source: "macos",

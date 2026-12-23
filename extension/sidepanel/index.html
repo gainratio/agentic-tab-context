@@ -116,6 +116,11 @@
         </div>
       </div>
 
+      <div class="capture-notice" id="capture-notice" role="status" hidden>
+        <p class="capture-copy">Viewport screenshots need Chrome's all-site access while tabs are shared.</p>
+        <button class="btn btn-secondary btn-sm" id="capture-enable" type="button">Allow screenshots</button>
+      </div>
+
       <div class="list-top">
         <h2 id="tabs-heading">Open tabs</h2>
         <p class="results-count" id="results-count" role="status" aria-live="polite">0 tabs</p>
@@ -254,6 +259,7 @@
     <script src="state-bindings.js"></script>
     <script src="state-view.js"></script>
     <script src="sidepanel-core.js"></script>
+    <script src="sidepanel-capture.js"></script>
     <script src="sidepanel-data.js"></script>
     <script src="sidepanel-render.js"></script>
     <script src="sidepanel-rows.js"></script>

@@ -68,9 +68,9 @@ async function ensureHostAccess(tab) {
   if (permissionPattern(tab.url) === null) return false;
   if (chrome.permissions === undefined || typeof chrome.permissions.request !== "function") return true;
   try {
-    // Viewport screenshots need <all_urls> or activeTab; this optional scope is
-    // granted only at share time and is revoked when sharing ends.
-    return (await chrome.permissions.request({ origins: ["<all_urls>"] })) === true;
+    // Share asks only for this origin. Screenshots use a separate, explicit
+    // all-sites opt-in in the side panel because captureVisibleTab needs it.
+    return (await chrome.permissions.request({ origins: [permissionPattern(tab.url)] })) === true;
   } catch {
     return false;
   }

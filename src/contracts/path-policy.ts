@@ -43,19 +43,25 @@ const SENSITIVE_FILENAMES = new Set([
   "credentials",
 ]);
 
-/** Validate a caller-supplied screenshot output path (S-19). */
-export function assertSafeScreenshotPath(outPath: string): string {
+/** Validate a caller-supplied screenshot output path (S-19). `allowedRoot` is the managed screenshot folder. */
+export function assertSafeScreenshotPath(outPath: string, allowedRoot?: string): string {
   assertBasicPath(outPath, "screenshot output path");
   if (!isAbsolute(outPath)) {
     throw new AtcError("INVALID_ARGUMENT", "out must be an absolute path", { reason: "E_UNSAFE_PATH" });
   }
   const normalized = resolve(outPath);
+  if (allowedRoot !== undefined && isWithinDirectory(normalized, allowedRoot)) return normalized;
   if (isRestrictedPath(normalized) || isRestrictedRealParent(normalized)) {
     throw new AtcError("INVALID_ARGUMENT", "screenshot path points to a restricted directory or credential file", {
       reason: "E_UNSAFE_PATH",
     });
   }
   return normalized;
+}
+
+/** Lexical containment used for retention decisions; callers validate symlinks separately. */
+export function isWithinDirectory(childPath: string, dirPath: string): boolean {
+  return isWithinDir(resolve(childPath), resolve(dirPath));
 }
 
 /** Validate a local file path before uploading it into a page (S-09). */
@@ -122,4 +128,14 @@ function existingRealPath(target: string): string | undefined {
 
 function isWithinDir(childPath: string, dirPath: string): boolean {
   return childPath === dirPath || childPath.startsWith(`${dirPath}/`);
+}
+
+/** Enforce that an explicit --out path is covered by the managed retention policy or explicitly opted out. */
+export function assertScreenshotRetentionBoundary(out: string | undefined, path: string, root: string, allowOutside: boolean): void {
+  if (out === undefined || isWithinDirectory(path, root) || allowOutside) return;
+  throw new AtcError(
+    "INVALID_ARGUMENT",
+    "--out outside the managed screenshots folder is not covered by retention; pass --allow-outside to write it anyway",
+    { reason: "E_OUTSIDE_RETENTION" },
+  );
 }

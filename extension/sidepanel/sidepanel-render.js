@@ -11,6 +11,7 @@ ATCUI.renderAll = function renderAll(options) {
   ATCUI.renderFilters();
   ATCUI.renderRows();
   ATCUI.renderFooter();
+  ATCUI.renderCaptureNotice();
   ATCUI.hideInlineIfStale();
   if (focus !== null) ATCUI.restoreFocus(focus);
 };

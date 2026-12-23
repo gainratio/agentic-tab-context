@@ -1,25 +1,20 @@
 /** Captures share an extension-wide quota and a focus lock for each window. */
 const windowCaptures = new Map();
 
-function setRedaction(tabId, enabled) {
-  return chrome.scripting.executeScript({ target: { tabId }, func: enabled ? maskSecrets : unmaskSecrets }).catch(() => undefined);
+async function setRedaction(tabId, enabled) {
+  const target = { tabId };
+  await chrome.scripting.executeScript({ target, files: ["mask-secrets.js"] }).catch(() => undefined);
+  await chrome.scripting.executeScript({ target, func: enabled ? maskSecrets : unmaskSecrets }).catch(() => undefined);
 }
 
 function maskSecrets() {
-  const selector = 'input[type="password"],[autocomplete~="one-time-code"],[autocomplete*="cc-"]';
-  for (const element of document.querySelectorAll(selector)) {
-    const rect = element.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) continue;
-    const mask = document.createElement("div");
-    mask.dataset.atcRedact = "1";
-    mask.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;background:#111;z-index:2147483647;pointer-events:none`;
-    document.documentElement.append(mask);
-  }
+  globalThis.__atcMaskSecrets.mask();
 }
 
 function unmaskSecrets() {
-  for (const mask of document.querySelectorAll("[data-atc-redact]")) mask.remove();
+  globalThis.__atcMaskSecrets.unmask();
 }
+
 const CAPTURE_INTERVAL_MS = Math.ceil(1000 / (chrome.tabs.MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND || 2)) + 1;
 let captureTail = Promise.resolve();
 let nextCaptureAt = 0;

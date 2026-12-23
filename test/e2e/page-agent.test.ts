@@ -52,6 +52,31 @@ describe("page agent", () => {
     expect((await run({ op: "inspect" })).aria).toContain("Saved: Blue Shirt");
   });
 
+  it("traverses same-origin frames and marks cross-origin frames unsupported", async () => {
+    const other = await startFixtureServer();
+    try {
+      await page.evaluate((cross) => {
+        document.body.innerHTML = '<iframe id="same" srcdoc="<title>Inside Frame</title><h1>Inside Frame</h1><button>Frame Button</button>"></iframe>'
+          + `<iframe id="cross" src="${cross}/pricing.html"></iframe>`;
+      }, other.baseUrl);
+      await page.waitForFunction(() => {
+        const frame = document.querySelector("#same") as HTMLIFrameElement | null;
+        return Boolean(frame?.contentDocument?.body?.textContent?.includes("Inside Frame"));
+      });
+      const state = await run({ op: "inspect" });
+      expect(String(state.aria)).toContain("- frame \"Inside Frame\" [same-origin]:");
+      expect(String(state.aria)).toContain("Frame Button");
+      expect(String(state.aria)).toContain("[unsupported: cross-origin]");
+      expect(state.frames).toEqual(expect.arrayContaining([
+        expect.objectContaining({ supported: true }),
+        expect.objectContaining({ supported: false, reason: "cross-origin" }),
+      ]));
+      expect(state.unsupported).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "cross-origin-frame" })]));
+    } finally {
+      await other.close();
+    }
+  });
+
   it("finds and operates labelled controls in open shadow roots", async () => {
     await page.evaluate(() => {
       const host = document.createElement("div");

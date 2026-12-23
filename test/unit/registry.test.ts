@@ -76,6 +76,7 @@ describe("ContextRegistry state", () => {
     expect(state.contexts).toEqual([
       {
         id: "ctx_0a0a",
+        workspaceId: "default",
         browser: "chromium",
         status: "open",
         profile: "default",

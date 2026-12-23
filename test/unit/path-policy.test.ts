@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { assertSafeScreenshotPath, assertSafeUploadPath } from "../../src/contracts/path-policy.js";
+import { assertSafeScreenshotPath, assertSafeUploadPath, assertScreenshotRetentionBoundary } from "../../src/contracts/path-policy.js";
 import { uploadOp } from "../../src/drivers/page-agent.js";
 
 let dir: string;
@@ -37,6 +37,19 @@ describe("S-19 screenshot output path policy", () => {
     expect(() => assertSafeScreenshotPath(`${dir}/../escape.png`)).toThrow(
       expect.objectContaining({ code: "INVALID_ARGUMENT", details: { reason: "E_UNSAFE_PATH" } }),
     );
+  });
+
+  it("allows --out inside the managed screenshots folder and enforces the retention boundary elsewhere", () => {
+    const root = join(dir, "shots");
+    const inside = join(root, "nested", "out.png");
+    expect(assertSafeScreenshotPath(inside, root)).toBe(inside);
+    expect(() => assertScreenshotRetentionBoundary(inside, inside, root, false)).not.toThrow();
+    const outside = join(dir, "outside", "out.png");
+    expect(() => assertScreenshotRetentionBoundary(outside, outside, root, false)).toThrow(
+      expect.objectContaining({ code: "INVALID_ARGUMENT", details: { reason: "E_OUTSIDE_RETENTION" } }),
+    );
+    expect(() => assertScreenshotRetentionBoundary(outside, outside, root, true)).not.toThrow();
+    expect(() => assertScreenshotRetentionBoundary(undefined, join(root, "default.png"), root, false)).not.toThrow();
   });
 
   it.each([

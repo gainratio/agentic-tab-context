@@ -87,10 +87,11 @@ function parseContexts(raw: unknown): TabContext[] {
 function toTabContext(item: unknown): TabContext | undefined {
   if (!isRecord(item)) return undefined;
   const { id, browser, profile, createdAt, url, title, source, tabId } = item;
+  const workspaceId = typeof item.workspaceId === "string" && item.workspaceId !== "" ? item.workspaceId.slice(0, 128) : "default";
   if (typeof id !== "string" || !ID_PATTERN.test(id)) return undefined;
   if (typeof browser !== "string" || !isBrowserName(browser)) return undefined;
   if (typeof profile !== "string" || typeof createdAt !== "string") return undefined;
-  const ctx: TabContext = { id, browser, status: "closed", profile, createdAt };
+  const ctx: TabContext = { id, workspaceId, browser, status: "closed", profile, createdAt };
   if (typeof url === "string") ctx.url = url;
   if (typeof title === "string") ctx.title = title;
   if (source === "extension" || source === "managed" || source === "macos") ctx.source = source;

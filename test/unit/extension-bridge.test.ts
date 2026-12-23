@@ -167,6 +167,8 @@ describe("ExtensionBridge", () => {
       title: "My App",
       aria: '- button "Save"',
       provenance: "untrusted-page",
+      frames: [],
+      unsupported: [],
     });
   });
 
@@ -176,6 +178,9 @@ describe("ExtensionBridge", () => {
     await host.answer({ ok: true });
     const session = await binding;
     const click = driver.click(session, { kind: "role", role: "button", name: "Delete" });
+    const before = await host.next();
+    expect(before).toMatchObject({ type: "command", tabId: 7, action: "page", payload: { op: { op: "signature" } } });
+    host.send({ type: "result", id: before.id, ok: true, result: { url: "http://localhost:3000/app", title: "My App", dom: "a" } });
     const clickCommand = await host.next();
     expect(clickCommand).toMatchObject({ type: "command", tabId: 7, action: "page" });
     // A page action that matched but failed is a successful command with a failed result payload.
@@ -323,6 +328,7 @@ describe("side panel over the extension socket", () => {
       bindings: [
         {
           context,
+          workspaceId: "default",
           tabId: TAB,
           browser: "chromium",
           source: "extension",

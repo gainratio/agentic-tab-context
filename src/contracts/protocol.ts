@@ -18,13 +18,16 @@ export type Request =
   | { method: "goto"; params: { context?: string; url: string } }
   | { method: "back" | "forward" | "reload"; params: { context?: string } }
   | { method: "inspect"; params: { context?: string } }
-  | { method: "screenshot"; params: { context?: string; out?: string; fullPage?: boolean; redact?: boolean } }
+  | { method: "screenshot"; params: { context?: string; out?: string; fullPage?: boolean; redact?: boolean; allowOutside?: boolean } }
   | { method: "console" | "network"; params: { context?: string; since?: number } }
   | { method: "click"; params: { context?: string; each?: boolean; target: Target } }
   | { method: "type" | "select"; params: { context?: string; each?: boolean; target: Target; value: string } }
   | { method: "press"; params: { context?: string; each?: boolean; key: string } }
   | { method: "upload"; params: { context?: string; each?: boolean; target: Target; file: string } }
   | { method: "keepalive"; params: { context?: string; mode?: KeepAliveMode } }
+  | { method: "confirm"; params: { id: string } }
+  | { method: "deny"; params: { id: string } }
+  | { method: "audit"; params: { limit?: number } }
   | { method: "doctor"; params: Record<string, never> }
   | { method: "ping"; params: Record<string, never> }
   | { method: "shutdown"; params: Record<string, never> };
@@ -36,6 +39,8 @@ export interface RequestEnvelope {
   request: Request;
   /** Per-install daemon token; absent in direct in-process tests. */
   auth?: string;
+  /** Optional client workspace (`ATC_WORKSPACE`) used to scope shared-tab operations. */
+  workspace?: string;
 }
 
 export type OkResponse = { ok: true } & Record<string, unknown>;
@@ -65,6 +70,8 @@ export interface Paths {
   profiles: string;
   screenshots: string;
   daemonLog: string;
+  /** Sanitized append-only audit trail for shared-tab and action operations. */
+  auditLog: string;
   /** Launcher script the browser runs for native messaging. */
   nativeHost: string;
 }

@@ -4,6 +4,7 @@ import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 
 class Input {
+  readonly nodeType = 1;
   readonly tagName = "INPUT";
   type = "password";
   readonly value = "PASSWORD_SENTINEL";
@@ -21,7 +22,7 @@ interface Agent {
 }
 
 function agentHarness() {
-  const source = ["page-agent-watch.js", "page-agent-actions.js", "page-agent.js"].map((name) => readFileSync(join(import.meta.dirname, "../../extension", name), "utf8")).join("\n");
+  const source = ["page-agent-watch.js", "page-agent-actions.js", "page-agent-snapshot.js", "page-agent.js"].map((name) => readFileSync(join(import.meta.dirname, "../../extension", name), "utf8")).join("\n");
   const listeners = new Set<unknown>();
   const input = new Input();
   const originalCalls: unknown[][] = [];

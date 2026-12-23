@@ -191,13 +191,16 @@ describe("list / use / current / close", () => {
 });
 
 describe("context resolution for page commands", () => {
-  it("uses explicit context, else current, with typed errors", async () => {
+  it("uses an explicit context or the sole open context, and fails closed when more than one is open", async () => {
     expect(await call({ method: "reload", params: {} })).toMatchObject({ error: "NO_CURRENT_CONTEXT" });
     expect(await call({ method: "reload", params: { context: "ctx_beef" } })).toMatchObject({ error: "CONTEXT_NOT_FOUND" });
     const a = await openOk();
     const b = await openOk();
     await call({ method: "goto", params: { context: b, url: "https://b.example/" } });
-    expect(await call({ method: "inspect", params: {} })).toMatchObject({ context: a, url: "about:blank" });
+    const ambiguous = await call({ method: "inspect", params: {} });
+    expect(ambiguous).toMatchObject({ ok: false, error: "AMBIGUOUS_TARGET", matched: 2 });
+    expect((ambiguous as { contexts?: unknown[] }).contexts).toHaveLength(2);
+    expect(await call({ method: "inspect", params: { context: a } })).toMatchObject({ context: a, url: "about:blank" });
     expect(await call({ method: "inspect", params: { context: b } })).toMatchObject({ context: b, url: "https://b.example/" });
   });
 });
@@ -302,6 +305,8 @@ describe("inspect, screenshot, console, network", () => {
       title: "app",
       aria: '- heading "app"',
       provenance: "untrusted-page",
+      frames: [],
+      unsupported: [],
     });
   });
 
@@ -342,12 +347,22 @@ describe("inspect, screenshot, console, network", () => {
     expect(fileTimestamp(NOW)).not.toMatch(/[:.]/);
   });
 
-  it("screenshot honors an absolute out path and fullPage, and rejects relative out", async () => {
+  it("screenshot honors an absolute out path only with --allow-outside, and rejects relative out", async () => {
     await openOk();
     const out = join(home, "nested", "shot.png");
-    expect(await call({ method: "screenshot", params: { out, fullPage: true } })).toMatchObject({ ok: true, path: out });
+    expect(await call({ method: "screenshot", params: { out, fullPage: true } })).toMatchObject({
+      ok: false, error: "INVALID_ARGUMENT", reason: "E_OUTSIDE_RETENTION",
+    });
+    expect(await call({ method: "screenshot", params: { out, fullPage: true, allowOutside: true } })).toMatchObject({ ok: true, path: out });
     expect(chromium().calls.find((c) => c.method === "screenshot")?.args).toEqual([out, true, true]);
     expect(await call({ method: "screenshot", params: { out: "shot.png" } })).toMatchObject({ error: "INVALID_ARGUMENT" });
+  });
+
+  it("treats --out inside the managed screenshots folder as retained without --allow-outside", async () => {
+    await openOk();
+    const out = join(paths.screenshots, "nested", "shot.png");
+    expect(await call({ method: "screenshot", params: { out } })).toMatchObject({ ok: true, path: out });
+    expect(chromium().calls.find((c) => c.method === "screenshot")?.args).toEqual([out, false, true]);
   });
 
   it("prunes expired PNGs in the screenshots folder after a capture and leaves --out files alone", async () => {
@@ -367,7 +382,7 @@ describe("inspect, screenshot, console, network", () => {
   it("screenshot redaction is default-on and --no-redact opts out", async () => {
     await openOk();
     const out = join(home, "nested", "shot.png");
-    expect(await call({ method: "screenshot", params: { out, redact: false } })).toMatchObject({ ok: true, redacted: false });
+    expect(await call({ method: "screenshot", params: { out, redact: false, allowOutside: true } })).toMatchObject({ ok: true, redacted: false });
     expect(chromium().calls.filter((c) => c.method === "screenshot").at(-1)?.args).toEqual([out, false, false]);
   });
 

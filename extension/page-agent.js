@@ -24,11 +24,13 @@ globalThis.__atcAgent =
           if (op.op === "watch") return this.watch();
           if (op.op === "unwatch") return this.unwatch();
           if (op.op === "logs") return this.logs(op.kind, op.since);
+          if (op.op === "risk") return globalThis.__atcActions.risk(this, op);
+          if (op.op === "signature") return globalThis.__atcActions.signature(this);
           if (op.op === "keepalive") return globalThis.__atcActions.keepalive();
           return { ok: false, error: "INVALID_ARGUMENT", message: "unknown page operation" };
         },
         visible(el) {
-          if (!(el instanceof Element) || el.closest("[hidden], [aria-hidden='true']")) return false;
+          if (!el || el.nodeType !== 1 || el.closest("[hidden], [aria-hidden='true']")) return false;
           const style = getComputedStyle(el);
           if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) return false;
           const rect = el.getBoundingClientRect();
@@ -60,7 +62,7 @@ globalThis.__atcAgent =
         name(el) {
           const label = this.label(el);
           if (label) return label;
-          if (el instanceof HTMLInputElement && ["button", "submit", "reset"].includes(el.type)) return el.value.trim();
+          if (el.tagName === "INPUT" && ["button", "submit", "reset"].includes(el.type)) return el.value.trim();
           return this.text(el);
         },
         text(el) {
@@ -71,7 +73,7 @@ globalThis.__atcAgent =
           const name = JSON.stringify(this.name(el));
           if (this.password(el)) return [`- textbox ${name} [redacted]`];
           if (role === "textbox") return [`- textbox ${name}${el.value ? `: ${JSON.stringify(el.value)}` : ""}`];
-          if (role === "combobox" && el instanceof HTMLSelectElement) {
+          if (role === "combobox" && el.tagName === "SELECT") {
             const options = [...el.options].map((o) => `  - option ${JSON.stringify(o.label || o.value)}${o.selected ? " [selected]" : ""}`);
             return [`- combobox ${name}:`, ...options];
           }
@@ -82,16 +84,16 @@ globalThis.__atcAgent =
           const LIMIT = 100000;
           const requested = Number(op && op.maxChars);
           const limit = Number.isSafeInteger(requested) && requested > 0 ? requested : LIMIT;
-          const lines = this.elements(document.body).filter((el) => this.visible(el)).flatMap((el) => this.describe(el));
-          const aria = lines.join("\n");
+          const snapshot = globalThis.__atcSnapshot.inspect(this);
+          const aria = snapshot.lines.join("\n");
           if (aria.length > limit) {
             return { ok: false, error: "SNAPSHOT_TOO_LARGE", length: aria.length, limit,
               message: `page snapshot is ${aria.length} characters; the limit is ${limit}. Set ATC_INSPECT_MAX_CHARS to raise it.` };
           }
-          return { url: location.href, title: document.title, aria, provenance: "untrusted-page" };
+          return { url: location.href, title: document.title, aria, provenance: "untrusted-page", frames: snapshot.frames, unsupported: snapshot.unsupported };
         },
         elements(root = document) {
-          const elements = root ? [...root.querySelectorAll("*")] : [];
+          const elements = root && typeof root.querySelectorAll === "function" ? [...root.querySelectorAll("*")] : [];
           for (const el of [...elements]) {
             if (el.shadowRoot) elements.push(...this.elements(el.shadowRoot));
           }
@@ -167,7 +169,7 @@ globalThis.__atcAgent =
           el.dispatchEvent(new Event("change", { bubbles: true }));
         },
         choose(el, value, label) {
-          if (!(el instanceof HTMLSelectElement)) return { ok: false, error: "ACTION_FAILED", message: `${label} is not a <select>` };
+          if (!el || el.tagName !== "SELECT") return { ok: false, error: "ACTION_FAILED", message: `${label} is not a <select>` };
           const options = [...el.options];
           const option = options.find((o) => o.label === value) || options.find((o) => o.value === value);
           if (!option) return { ok: false, error: "TARGET_NOT_FOUND", message: `${label} has no option matching the value`, matched: 0 };
@@ -177,7 +179,7 @@ globalThis.__atcAgent =
           return { ok: true, matched: 1 };
         },
         password(el) {
-          if (!(el instanceof HTMLInputElement)) return false;
+          if (!el || el.tagName !== "INPUT") return false;
           const tokens = (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
           this.passwords ??= new WeakSet();
           const secret = el.type === "password" || tokens.some((v) => ["current-password", "new-password", "one-time-code"].includes(v) || v.startsWith("cc-"));

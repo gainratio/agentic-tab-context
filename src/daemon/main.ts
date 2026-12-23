@@ -72,8 +72,7 @@ async function extensionBindings(service: DaemonService): Promise<{ current: str
 
 /** The side panel's unshare closes the context only; the browser tab stays open. */
 async function closeFromExtension(service: DaemonService, context: string): Promise<void> {
-  const res = await service.handle({ method: "close", params: { context } });
-  if (!res.ok) throw new Error(res.message);
+  await service.unshareFromExtension(context);
 }
 
 /** The side panel's activate switches the current context without binding or navigating. */

@@ -7,6 +7,8 @@
 import { randomUUID } from "node:crypto";
 import { AtcError } from "../../contracts/errors.js";
 import type {
+  ActionRisk,
+  ActionRiskRequest,
   ActionResult,
   BrowserDriver,
   BrowserName,
@@ -19,7 +21,8 @@ import type {
   ScreenshotResult,
   Target,
 } from "../../contracts/types.js";
-import { type ActAction, type PageOp, actOp, pageExpression, toActionResult, toEntries, toPageState, uploadOp } from "../page-agent.js";
+import { type ActAction, type PageOp, actOp, pageExpression, toActionRisk, toActionResult, toEntries, toPageSignature, toPageState, uploadOp } from "../page-agent.js";
+import { observedAction } from "../action-observe.js";
 import { APP_BY_BROWSER, type JxaRunner, LIST_SCRIPT, chromiumPrelude, defaultJxaRunner, toJxaError } from "./jxa.js";
 
 const TAB_ID_PATTERN = /^macos:([a-z]+):(.+)$/;
@@ -39,8 +42,8 @@ export class MacosTabDriver implements BrowserDriver {
 
   async open(_options: OpenOptions): Promise<BrowserSession> {
     const tabs = await this.listTabs();
-    const active = tabs.find((t) => t.active) ?? tabs[0];
-    if (active === undefined) throw new AtcError("TARGET_NOT_FOUND", "no open macOS browser tabs found");
+    const active = tabs.find((t) => t.active);
+    if (active === undefined) throw new AtcError("TARGET_NOT_FOUND", "no active macOS browser tab found; select a tab, then run `atc bind --tab <id>`");
     return this.bindTab(active.tabId, active.url);
   }
 
@@ -108,12 +111,20 @@ export class MacosTabDriver implements BrowserDriver {
     return this.act(session, "select", target, value);
   }
 
-  async press(session: BrowserSession, key: string): Promise<ActionResult> {
-    return toActionResult(await this.page(session, { op: "press", key }));
+  press(session: BrowserSession, key: string): Promise<ActionResult> {
+    return this.observed(session, async () => toActionResult(await this.page(session, { op: "press", key })));
   }
 
-  async upload(session: BrowserSession, target: Target, path: string): Promise<ActionResult> {
-    return toActionResult(await this.page(session, uploadOp(target, path)));
+  upload(session: BrowserSession, target: Target, path: string): Promise<ActionResult> {
+    return this.observed(session, async () => toActionResult(await this.page(session, uploadOp(target, path))));
+  }
+
+  async actionRisk(session: BrowserSession, request: ActionRiskRequest): Promise<ActionRisk> {
+    return toActionRisk(await this.page(session, { op: "risk", ...request }));
+  }
+
+  private observed(session: BrowserSession, run: () => Promise<ActionResult>): Promise<ActionResult> {
+    return observedAction(run, () => this.page(session, { op: "signature" }).then(toPageSignature), () => this.page(session, { op: "signature" }).then(toPageSignature));
   }
 
 
@@ -149,7 +160,7 @@ export class MacosTabDriver implements BrowserDriver {
   }
 
   private async act(session: BrowserSession, action: ActAction, target: Target, value?: string): Promise<ActionResult> {
-    return toActionResult(await this.page(session, actOp(action, target, value)));
+    return this.observed(session, async () => toActionResult(await this.page(session, actOp(action, target, value))));
   }
 
   private async page(session: BrowserSession, op: PageOp): Promise<unknown> {

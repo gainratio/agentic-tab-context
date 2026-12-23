@@ -3,17 +3,22 @@
  * Every outcome is a `Response`; nothing throws out of `handle`.
  */
 import { AtcError } from "../contracts/errors.js";
+import { AuditTrail } from "./audit.js";
 import type { Method, OkResponse, Paths, Request, Response } from "../contracts/protocol.js";
 import type { BrowserDriver, BrowserName, BrowserSession, DriverFactory } from "../contracts/types.js";
 import { DAEMON_PROTOCOL_VERSION } from "../contracts/version.js";
 import type { ExtensionBridge } from "../drivers/extension/bridge.js";
 import { TabBinder } from "./binding.js";
-import { bindingsResponse, listBindings } from "./bindings.js";
+import { auditEntries, confirmPending, denyPending } from "./confirmation-handlers.js";
+import { ConfirmationStore } from "./confirmations.js";
+import { bindingList, resolveContext, routeRequest, soleOpenContextId, type RoutedRequest } from "./context-resolve.js";
+import { bindingsResponse } from "./bindings.js";
 import { doctorReport } from "./doctor.js";
 import { eachResponse, isEachRequest } from "./each.js";
 import { KeepAliveTracker, applyKeepAlive, syncLiveTabs } from "./keepalive.js";
-import { type Handler, PageCommands, type Resolved, refreshLocation } from "./page-commands.js";
-import { type Params, isRecord, optionalBoolean, optionalString, profileParam, requireBrowser, requireString } from "./params.js";
+import { resolveConfirmationTtlMs } from "./limits.js";
+import { type Handler, PageCommands, refreshLocation } from "./page-commands.js";
+import { type Params, optionalBoolean, profileParam, requireBrowser, requireString, workspaceOf } from "./params.js";
 import type { ContextRegistry } from "./registry.js";
 import { noCurrent, parseRequest, redact, toErrorResponse, typedValueOf } from "./responses.js";
 import { extensionTabToOpen } from "./tabs.js";
@@ -23,11 +28,7 @@ export interface DaemonServiceDeps {
   env?: NodeJS.ProcessEnv; now?: () => Date;
   extensionBridge?: ExtensionBridge; extensionDriver?: BrowserDriver; macosDriver?: BrowserDriver;
 }
-export interface RoutedRequest { key: string | null; request: Request; }
-
-const CONTEXT_METHODS: ReadonlySet<string> = new Set<Method>([
-  "close", "goto", "back", "forward", "reload", "inspect", "screenshot", "console", "network", "click", "type", "select", "press", "upload", "keepalive",
-]);
+export type { RoutedRequest };
 
 export class DaemonService {
   private readonly registry: ContextRegistry;
@@ -39,17 +40,21 @@ export class DaemonService {
   private readonly shutdownListeners: Array<() => void> = [];
   private readonly binder: TabBinder;
   private readonly handlers: Record<Method, Handler>;
+  private readonly confirmations: ConfirmationStore;
+  private readonly audit: AuditTrail;
 
   constructor(private readonly deps: DaemonServiceDeps) {
     this.registry = deps.registry;
     this.env = deps.env ?? process.env;
     this.now = deps.now ?? (() => new Date());
+    this.audit = new AuditTrail(deps.paths.auditLog, this.now);
+    this.confirmations = new ConfirmationStore({ now: this.now, ttlMs: resolveConfirmationTtlMs(this.env) });
     this.binder = new TabBinder({
       ...deps, env: this.env, now: this.now, drivers: this.drivers, driverFor: (browser) => this.driverFor(browser),
       attach: (id, driver, session) => this.attach(id, driver, session),
-      onKeepAlive: (id, reused) => this.enableBoundKeepAlive(id, reused),
+      onKeepAlive: (id, reused) => this.enableBoundKeepAlive(id, reused), audit: this.audit,
     });
-    const page = new PageCommands({ registry: this.registry, keepAlive: this.keepAlive, paths: deps.paths, env: this.env, now: this.now, resolve: (p) => this.resolve(p) });
+    const page = new PageCommands({ registry: this.registry, keepAlive: this.keepAlive, paths: deps.paths, env: this.env, now: this.now, resolve: (p) => resolveContext(this.resolveDeps(), p), confirmations: this.confirmations, audit: this.audit });
     this.handlers = { ...this.contextHandlers(), ...page.handlers() };
     deps.extensionBridge?.onTabsChanged((_key, tabs) => syncLiveTabs(this.registry, this.keepAlive, tabs));
   }
@@ -73,22 +78,21 @@ export class DaemonService {
     return res.context;
   }
 
-  route(req: Request): RoutedRequest {
-    const raw: unknown = req;
-    if (!isRecord(raw) || typeof raw.method !== "string" || !CONTEXT_METHODS.has(raw.method)) return { key: null, request: req };
-    if (raw.params !== undefined && !isRecord(raw.params)) return { key: null, request: req };
-    if (raw.params !== undefined && raw.params.each === true) return { key: null, request: req };
-    const params = isRecord(raw.params) ? raw.params : {};
-    if (typeof params.context === "string") return { key: params.context, request: req };
-    const implicit = params.context === undefined ? this.implicitContextId() : null;
-    if (implicit === null) return { key: null, request: req };
-    return { key: implicit, request: { ...raw, params: { ...params, context: implicit } } as Request };
+  /** User unshare from the side panel: close the context and record the audit event. */
+  async unshareFromExtension(context: string): Promise<void> {
+    const resolved = resolveContext(this.resolveDeps(), { context });
+    this.audit.record({ workspaceId: resolved.ctx.workspaceId, event: "unshare", context, outcome: "closed" });
+    await this.closeContext(context);
+  }
+
+  route(req: Request, workspace?: string): RoutedRequest {
+    return routeRequest(this.resolveDeps(), req, workspace);
   }
 
   onShutdown(listener: () => void): void { this.shutdownListeners.push(listener); }
   async closeAll(): Promise<void> { await Promise.allSettled(this.registry.openSessions().map(({ id }) => this.closeContext(id))); }
 
-  private contextHandlers(): Pick<Record<Method, Handler>, "open" | "tabs" | "bind" | "bindings" | "list" | "use" | "current" | "close" | "doctor" | "ping" | "shutdown"> {
+  private contextHandlers(): Pick<Record<Method, Handler>, "open" | "tabs" | "bind" | "bindings" | "list" | "use" | "current" | "close" | "doctor" | "ping" | "shutdown" | "confirm" | "deny" | "audit"> {
     return {
       open: (p) => this.open(p),
       tabs: (p) => this.binder.tabs(p),
@@ -101,6 +105,15 @@ export class DaemonService {
       doctor: () => this.doctor(),
       ping: () => Promise.resolve({ ok: true, pid: process.pid, protocol: DAEMON_PROTOCOL_VERSION }),
       shutdown: () => this.shutdown(),
+      ...this.confirmationHandlers(),
+    };
+  }
+
+  private confirmationHandlers(): Pick<Record<Method, Handler>, "confirm" | "deny" | "audit"> {
+    return {
+      confirm: (p) => confirmPending({ confirmations: this.confirmations, handlers: this.handlers, audit: this.audit }, p),
+      deny: (p) => denyPending({ confirmations: this.confirmations, handlers: this.handlers, audit: this.audit }, p),
+      audit: (p) => Promise.resolve(auditEntries(this.audit, p)),
     };
   }
 
@@ -109,14 +122,16 @@ export class DaemonService {
     const profile = profileParam(params);
     const headless = optionalBoolean(params, "headless") ?? this.env.ATC_HEADLESS === "1";
     const makeCurrent = optionalBoolean(params, "use") ?? false;
-    if (browser === "extension") return this.binder.bind({ tab: (await extensionTabToOpen(this.deps.extensionDriver)).tabId, use: makeCurrent });
+    const workspace = workspaceOf(params);
+    if (browser === "extension") return this.binder.bind({ tab: (await extensionTabToOpen(this.deps.extensionDriver)).tabId, use: makeCurrent, ...(workspace === undefined ? {} : { workspace }) });
     const driver = this.driverFor(browser);
     const session = await driver.open({ profile, headless });
     const identity = session.tabId === undefined ? {} : { source: "managed" as const, tabId: session.tabId };
-    const ctx = this.registry.create({ browser, profile, ...identity, createdAt: this.now().toISOString() }, session);
+    const ctx = this.registry.create({ browser, profile, ...identity, createdAt: this.now().toISOString(), ...(workspace === undefined ? {} : { workspaceId: workspace }) }, session);
     this.attach(ctx.id, driver, session);
     await refreshLocation(this.registry, ctx.id, driver, session, this.keepAlive);
     if (this.registry.session(ctx.id) === session && (makeCurrent || this.registry.current === null)) this.registry.setCurrent(ctx.id);
+    this.audit.record({ workspaceId: ctx.workspaceId, event: "open", context: ctx.id, method: "open", source: "managed", outcome: "created" });
     return { ok: true, context: ctx.id, browser, profile, current: this.registry.current === ctx.id };
   }
 
@@ -128,17 +143,19 @@ export class DaemonService {
   }
 
   private use(params: Params): Promise<OkResponse> {
-    const { ctx } = this.resolve({ context: requireString(params, "context") });
+    const { ctx } = resolveContext(this.resolveDeps(), { context: requireString(params, "context") });
     this.registry.setCurrent(ctx.id);
+    this.audit.record({ workspaceId: ctx.workspaceId, event: "activate", context: ctx.id, outcome: "current" });
     return Promise.resolve({ ok: true, context: ctx.id });
   }
   private currentContext(): Promise<OkResponse> {
-    const id = this.implicitContextId();
-    if (id === null) throw noCurrent(listBindings(this.registry, {}, this.keepAlive).bindings);
+    const id = this.registry.current ?? soleOpenContextId(this.resolveDeps());
+    if (id === null) throw noCurrent(bindingList(this.registry, this.keepAlive));
     return Promise.resolve({ ok: true, context: id });
   }
   private async close(params: Params): Promise<OkResponse> {
-    const { ctx } = this.resolve(params);
+    const { ctx } = resolveContext(this.resolveDeps(), params);
+    this.audit.record({ workspaceId: ctx.workspaceId, event: "close", context: ctx.id, outcome: "closed" });
     await this.closeContext(ctx.id);
     return { ok: true, context: ctx.id };
   }
@@ -166,24 +183,11 @@ export class DaemonService {
     });
   }
   private async enableBoundKeepAlive(id: string, reused: boolean): Promise<void> {
-    try { await applyKeepAlive(this.resolve({ context: id }), this.registry, this.keepAlive, true); }
+    try { await applyKeepAlive(resolveContext(this.resolveDeps(), { context: id }), this.registry, this.keepAlive, true); }
     catch (error) { if (!reused) await this.closeContext(id); throw error; }
   }
-  private implicitContextId(): string | null {
-    if (this.registry.current !== null) return this.registry.current;
-    const open = this.registry.openSessions();
-    return open.length === 1 ? (open[0]?.id ?? null) : null;
-  }
-
-  private resolve(params: Params): Resolved {
-    const id = optionalString(params, "context") ?? this.implicitContextId();
-    if (id === null) throw noCurrent(listBindings(this.registry, {}, this.keepAlive).bindings);
-    const ctx = this.registry.get(id);
-    if (ctx === undefined) throw new AtcError("CONTEXT_NOT_FOUND", `no context ${id}`, { context: id });
-    const session = this.registry.session(id);
-    const driver = this.contextDrivers.get(id) ?? this.drivers.get(ctx.browser);
-    if (ctx.status === "closed" || session === undefined || driver === undefined) throw new AtcError("CONTEXT_CLOSED", `context ${id} is closed`, { context: id });
-    return { ctx, session, driver };
+  private resolveDeps(): { registry: ContextRegistry; drivers: ReadonlyMap<BrowserName, BrowserDriver>; contextDrivers: ReadonlyMap<string, BrowserDriver>; keepAlive: KeepAliveTracker } {
+    return { registry: this.registry, drivers: this.drivers, contextDrivers: this.contextDrivers, keepAlive: this.keepAlive };
   }
 
   private driverFor(browser: BrowserName): BrowserDriver {

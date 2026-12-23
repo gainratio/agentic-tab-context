@@ -110,7 +110,7 @@ describe("extension service-worker keep-alive", () => {
 
 describe("page-agent non-destructive keep-alive op", () => {
   it("dispatches benign activity events, scrollBy(0, 0), and a same-origin HEAD touch", async () => {
-    const source = ["page-agent-watch.js", "page-agent-actions.js", "page-agent.js"]
+    const source = ["page-agent-watch.js", "page-agent-actions.js", "page-agent-snapshot.js", "page-agent.js"]
       .map((name) => readFileSync(join(import.meta.dirname, "../../extension", name), "utf8"))
       .join("\n");
     const dispatched: string[] = [];
@@ -158,7 +158,7 @@ describe("page-agent non-destructive keep-alive op", () => {
   });
 
   it("falls back to read-only GET when HEAD returns 405 Method Not Allowed", async () => {
-    const source = ["page-agent-watch.js", "page-agent-actions.js", "page-agent.js"]
+    const source = ["page-agent-watch.js", "page-agent-actions.js", "page-agent-snapshot.js", "page-agent.js"]
       .map((name) => readFileSync(join(import.meta.dirname, "../../extension", name), "utf8"))
       .join("\n");
     const coords: Array<[number, number]> = [];
