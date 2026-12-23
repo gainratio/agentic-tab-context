@@ -219,15 +219,15 @@ describe("side-panel binding state", () => {
     expect(state.counts(built, 1)).toEqual({ all: 4, shared: 2, sensitive: 1, window: 3 });
   });
 
-  it("never puts sensitive, unsupported, shared, or access-missing tabs in a share plan", () => {
+  it("keeps sensitive, unsupported, and shared tabs out of a share plan while access-missing tabs stay selectable", () => {
     const state = stateApi();
     const built = rows();
-    const inaccessible = built.find((row) => row.id === 9);
-    expect(inaccessible).toBeDefined();
-    expect(state.isSelectable(inaccessible!)).toBe(false);
+    const needsAccess = built.find((row) => row.id === 9);
+    expect(needsAccess).toBeDefined();
+    expect(state.isSelectable(needsAccess!)).toBe(true);
     const plan = state.createSharePlan(built, new Set([7, 8, 9, 10]));
-    expect(plan.tabs.map((row) => row.id)).toEqual([10]);
-    expect(plan).toMatchObject({ count: 1, single: true, domains: ["example.test"] });
+    expect(plan.tabs.map((row) => row.id)).toEqual([9, 10]);
+    expect(plan).toMatchObject({ count: 2, single: false, domains: ["docs.stripe.com", "example.test"] });
   });
 
   it("reports empty-state copy for search and filters", () => {

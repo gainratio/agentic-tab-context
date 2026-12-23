@@ -29,6 +29,8 @@ export interface FakeSessionState {
   keepAlive: boolean;
   console: ConsoleEntry[];
   network: NetworkEntry[];
+  /** Optional inspect override; unset means the default fixture outline. */
+  aria?: string;
   onDisconnect?: () => void;
 }
 
@@ -138,8 +140,11 @@ export class FakeDriver implements BrowserDriver {
     return this.page("location", session, [], (s) => locationOf(s));
   }
 
-  inspect(session: BrowserSession): Promise<PageState> {
-    return this.page("inspect", session, [], (s) => ({ ...locationOf(s), aria: `- heading "${titleOf(currentUrl(s))}"` }));
+  inspect(session: BrowserSession, _maxChars?: number): Promise<PageState> {
+    return this.page("inspect", session, [], (s) => ({
+      ...locationOf(s),
+      aria: s.aria ?? `- heading "${titleOf(currentUrl(s))}"`,
+    }));
   }
 
   setActionResult(method: "click" | "type" | "select" | "press" | "upload", result: ActionResult): void {
@@ -168,8 +173,8 @@ export class FakeDriver implements BrowserDriver {
 
 
 
-  screenshot(session: BrowserSession, path: string, fullPage: boolean): Promise<ScreenshotResult> {
-    return this.page("screenshot", session, [path, fullPage], async () => {
+  screenshot(session: BrowserSession, path: string, fullPage: boolean, redact = true): Promise<ScreenshotResult> {
+    return this.page("screenshot", session, [path, fullPage, redact], async () => {
       const bytes = Buffer.from("fake-png");
       await writeFile(path, bytes);
       return { path, bytes: bytes.length };

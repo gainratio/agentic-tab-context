@@ -161,7 +161,7 @@ export interface BrowserDriver {
   forward(session: BrowserSession): Promise<void>;
   reload(session: BrowserSession): Promise<void>;
   location(session: BrowserSession): Promise<{ url: string; title: string }>;
-  inspect(session: BrowserSession): Promise<PageState>;
+  inspect(session: BrowserSession, maxChars?: number): Promise<PageState>;
   click(session: BrowserSession, target: Target): Promise<ActionResult>;
   type(session: BrowserSession, target: Target, value: string): Promise<ActionResult>;
   select(session: BrowserSession, target: Target, value: string): Promise<ActionResult>;

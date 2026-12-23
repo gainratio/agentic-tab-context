@@ -92,8 +92,8 @@ export class MacosTabDriver implements BrowserDriver {
     return JSON.parse(json) as { url: string; title: string };
   }
 
-  async inspect(session: BrowserSession): Promise<PageState> {
-    return toPageState(await this.page(session, { op: "inspect" }));
+  async inspect(session: BrowserSession, maxChars = 0): Promise<PageState> {
+    return toPageState(await this.page(session, maxChars > 0 ? { op: "inspect", maxChars } : { op: "inspect" }));
   }
 
   click(session: BrowserSession, target: Target): Promise<ActionResult> {

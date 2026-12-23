@@ -26,6 +26,7 @@ import { ACTION_TIMEOUT_MS, type FailureContext, NAVIGATION_TIMEOUT_MS, guard, n
 import { assertNotLockedByOtherProcess, claimProfile, releaseProfile, validateProfileName } from "./locks.js";
 import { validateSinceSeq } from "./logs.js";
 import { ManagedTabs } from "./managed-tabs.js";
+import { withScreenshotRedaction } from "./screenshot-mask.js";
 import { type SessionState, launchContext, newSession } from "./session.js";
 
 const LOAD = { waitUntil: "load", timeout: NAVIGATION_TIMEOUT_MS } as const;
@@ -89,10 +90,11 @@ export class PlaywrightDriver implements BrowserDriver {
     return guard(state, { action: "read location", code: "ACTION_FAILED" }, async () => ({ url: state.page.url(), title: await state.page.title() }));
   }
 
-  async inspect(session: BrowserSession): Promise<PageState> {
+  async inspect(session: BrowserSession, maxChars = 0): Promise<PageState> {
     const state = this.live(session);
     return guard(state, { action: "inspect", code: "ACTION_FAILED" }, async () => {
-      const result = await state.page.evaluate<string>(pageExpression({ op: "inspect" }));
+      const op = maxChars > 0 ? { op: "inspect" as const, maxChars } : { op: "inspect" as const };
+      const result = await state.page.evaluate<string>(pageExpression(op));
       return toPageState(JSON.parse(result) as unknown);
     });
   }
@@ -128,12 +130,12 @@ export class PlaywrightDriver implements BrowserDriver {
 
 
 
-  async screenshot(session: BrowserSession, path: string, fullPage: boolean): Promise<ScreenshotResult> {
+  async screenshot(session: BrowserSession, path: string, fullPage: boolean, redact = true): Promise<ScreenshotResult> {
     const state = this.live(session);
     const absolute = resolve(path);
     return guard(state, { action: "screenshot", code: "ACTION_FAILED", details: { path: absolute } }, async () => {
       await mkdir(dirname(absolute), { recursive: true });
-      await state.page.screenshot({ path: absolute, fullPage, type: "png" });
+      await withScreenshotRedaction(state.page, redact, () => state.page.screenshot({ path: absolute, fullPage, type: "png" }));
       return { path: absolute, bytes: (await stat(absolute)).size };
     });
   }

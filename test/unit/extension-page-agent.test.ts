@@ -48,6 +48,13 @@ describe("shared page agent privacy and capture lifetime", () => {
     expect(result.provenance).toBe("untrusted-page");
   });
 
+  it("rejects an oversized inspect snapshot with SNAPSHOT_TOO_LARGE before it leaves the page", () => {
+    const h = agentHarness();
+    const result = h.agent.run({ op: "inspect", maxChars: 1 }) as { ok?: boolean; error?: string; length?: number; limit?: number };
+    expect(result).toMatchObject({ ok: false, error: "SNAPSHOT_TOO_LARGE", limit: 1 });
+    expect(result.length).toBeGreaterThan(1);
+  });
+
   it("truncates oversized log entries to 4 KiB and enforces the 256 KiB total buffer cap (S-24)", () => {
     const h = agentHarness();
     h.agent.run({ op: "watch" });

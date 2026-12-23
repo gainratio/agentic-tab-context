@@ -36,6 +36,8 @@ This is the message contract for the real side panel. It is additive to the exis
 
 ## Security constraints
 
+- The extension installs with no host access. The user's share click is the consent point for optional host access; the daemon still refuses unshared tabs.
+- Inspect output and console/network capture carry `provenance: "untrusted-page"`. Console/network capture is page-world and can be forged by the page.
 - The CLI/agent path (`atc bind`) rejects sensitive origins with `ACTION_BLOCKED_SENSITIVE`.
 - Only the extension UI path (`share`) may share a sensitive origin, and the UI must show a lock and require explicit confirmation.
 - `bindings` never includes page content, only tab identity and title/url.

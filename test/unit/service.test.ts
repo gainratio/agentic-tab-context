@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -305,11 +305,39 @@ describe("inspect, screenshot, console, network", () => {
     });
   });
 
+  it("rejects an inspect snapshot over the character budget with SNAPSHOT_TOO_LARGE", async () => {
+    service = makeService({ ATC_INSPECT_MAX_CHARS: "100" });
+    const id = await openOk();
+    const state = chromium().state(chromium().sessionIds()[0] ?? "");
+    state.aria = "x".repeat(101);
+    const res = await call({ method: "inspect", params: { context: id } });
+    expect(res).toMatchObject({ ok: false, error: "SNAPSHOT_TOO_LARGE", limit: 100, length: 101 });
+    expect(String(res.ok === false ? res.message : "")).not.toContain("x".repeat(100));
+    state.aria = "x".repeat(100);
+    expect(await call({ method: "inspect", params: { context: id } })).toMatchObject({ ok: true });
+  });
+
+  it("disables the inspect budget with ATC_INSPECT_MAX_CHARS=0 and applies the default 100,000 cap", async () => {
+    service = makeService({ ATC_INSPECT_MAX_CHARS: "0" });
+    const id = await openOk();
+    const state = chromium().state(chromium().sessionIds()[0] ?? "");
+    state.aria = "y".repeat(150_000);
+    expect(await call({ method: "inspect", params: { context: id } })).toMatchObject({ ok: true });
+    state.aria = "z".repeat(100_001);
+    expect(await call({ method: "inspect", params: { context: id } })).toMatchObject({ ok: true });
+
+    service = makeService();
+    const defaultId = await openOk();
+    const defaultState = chromium().state(chromium().sessionIds().at(-1) ?? "");
+    defaultState.aria = "z".repeat(100_001);
+    expect(await call({ method: "inspect", params: { context: defaultId } })).toMatchObject({ error: "SNAPSHOT_TOO_LARGE" });
+  });
+
   it("screenshot defaults to the screenshots dir with a filesystem-safe timestamp", async () => {
     const id = await openOk();
     const res = await call({ method: "screenshot", params: {} });
     const expected = join(paths.screenshots, `${id}-2026-10-01T12-34-56-789Z.png`);
-    expect(res).toEqual({ ok: true, context: id, path: expected, bytes: 8 });
+    expect(res).toEqual({ ok: true, context: id, path: expected, bytes: 8, redacted: true });
     expect(await readFile(expected, "utf8")).toBe("fake-png");
     expect(fileTimestamp(NOW)).not.toMatch(/[:.]/);
   });
@@ -318,8 +346,29 @@ describe("inspect, screenshot, console, network", () => {
     await openOk();
     const out = join(home, "nested", "shot.png");
     expect(await call({ method: "screenshot", params: { out, fullPage: true } })).toMatchObject({ ok: true, path: out });
-    expect(chromium().calls.find((c) => c.method === "screenshot")?.args).toEqual([out, true]);
+    expect(chromium().calls.find((c) => c.method === "screenshot")?.args).toEqual([out, true, true]);
     expect(await call({ method: "screenshot", params: { out: "shot.png" } })).toMatchObject({ error: "INVALID_ARGUMENT" });
+  });
+
+  it("prunes expired PNGs in the screenshots folder after a capture and leaves --out files alone", async () => {
+    await openOk();
+    await mkdir(paths.screenshots, { recursive: true });
+    const old = join(paths.screenshots, "expired.png");
+    const outside = join(home, "keep.png");
+    await writeFile(old, "old");
+    await writeFile(outside, "keep");
+    await utimes(old, new Date("2026-09-01T00:00:00.000Z"), new Date("2026-09-01T00:00:00.000Z"));
+    await utimes(outside, new Date("2026-09-01T00:00:00.000Z"), new Date("2026-09-01T00:00:00.000Z"));
+    await call({ method: "screenshot", params: {} });
+    await expect(readFile(old, "utf8")).rejects.toThrow();
+    expect(await readFile(outside, "utf8")).toBe("keep");
+  });
+
+  it("screenshot redaction is default-on and --no-redact opts out", async () => {
+    await openOk();
+    const out = join(home, "nested", "shot.png");
+    expect(await call({ method: "screenshot", params: { out, redact: false } })).toMatchObject({ ok: true, redacted: false });
+    expect(chromium().calls.filter((c) => c.method === "screenshot").at(-1)?.args).toEqual([out, false, false]);
   });
 
   it("console returns entries after since, and next = last seq (or since when empty)", async () => {
@@ -335,7 +384,13 @@ describe("inspect, screenshot, console, network", () => {
     expect(all.ok && Array.isArray(all.entries) ? all.entries : []).toHaveLength(3);
     const tail = await call({ method: "console", params: { since: 1 } });
     expect(tail).toMatchObject({ next: 3, entries: [{ seq: 2 }, { seq: 3 }] });
-    expect(await call({ method: "console", params: { since: 3 } })).toEqual({ ok: true, context: id, entries: [], next: 3 });
+    expect(await call({ method: "console", params: { since: 3 } })).toEqual({
+      ok: true,
+      context: id,
+      entries: [],
+      next: 3,
+      provenance: "untrusted-page",
+    });
     expect(await call({ method: "console", params: { since: -1 } })).toMatchObject({ error: "INVALID_ARGUMENT" });
     expect(await call({ method: "console", params: { since: 1.5 } })).toMatchObject({ error: "INVALID_ARGUMENT" });
   });
@@ -345,7 +400,11 @@ describe("inspect, screenshot, console, network", () => {
     const state = chromium().state(chromium().sessionIds()[0] ?? "");
     expect(await call({ method: "network", params: {} })).toMatchObject({ entries: [], next: 0 });
     state.network.push({ seq: 5, method: "GET", url: "https://x/missing.json", resourceType: "fetch", status: 404, at: "t" });
-    expect(await call({ method: "network", params: { since: 0 } })).toMatchObject({ next: 5, entries: [{ status: 404 }] });
+    expect(await call({ method: "network", params: { since: 0 } })).toMatchObject({
+      next: 5,
+      entries: [{ status: 404 }],
+      provenance: "untrusted-page",
+    });
   });
 });
 

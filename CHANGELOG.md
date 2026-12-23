@@ -5,8 +5,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+This section is prepared as `0.5.2`; it has not been tagged, published to npm, or submitted to the Chrome Web Store. The live store and npm version is `0.5.1`.
+
 ### Added
-- Included the published Chrome Web Store extension ID (`bdjnjipgnacnpgomkcbabgabejmjkllb`) in `atc setup` and `atc doctor`'s default native-host allowlist so Chrome Web Store installs connect automatically without setting `ATC_EXTENSION_IDS`.
+- Included the published Chrome Web Store extension ID (`bdjnjipgnacnpgomkcbabgabejmjkllb`) in `atc setup` and `atc doctor`'s default native-host allowlist so Chrome Web Store installs connect automatically without setting `ATC_EXTENSION_IDS` (#40).
+- Added a reproducible latency/memory baseline (`scripts/perf-baseline.mjs`), a regression-guard test, and published numbers in `docs/ATC-PERFORMANCE.md`.
+- Added a real-extension unshared-consent end-to-end test and MV2/MV3 manifest-parity coverage.
+- Added `ATC_SCREENSHOT_TTL_MS` (default 24h) for screenshots in `${ATC_HOME}/screenshots`, with startup and per-capture pruning.
+- Added `ATC_INSPECT_MAX_CHARS` (default 100,000) and the typed `SNAPSHOT_TOO_LARGE` error for oversized inspect snapshots.
+
+### Changed
+- `atc screenshot` now masks password, one-time-code, and card controls by default for extension and managed viewport captures; `--no-redact` explicitly opts out. The CLI and bundled skill docs were updated.
+- Extension host access moved from install-time `host_permissions` to `optional_host_permissions`: the browser asks for access when the user shares a tab, and access is revoked on unshare or when shared tabs close. `tabs` and `scripting` remain; see the security status for the Chrome screenshot-API limitation that keeps the optional grant broad.
+- Console and network responses now carry `provenance: "untrusted-page"`; page-world capture is documented as forgeable.
+- Release status is now truthful: Chrome Web Store `0.5.1` is live (2026-11-20), npm `0.5.1` was published after tag `v0.5.1`, and tag `v0.5.1` lacks #40 and #43.
+- README source map now includes `src/transport`; the unsupported Cursor claim was removed; `.env.example` uses `auth-token` and `extension.sock` and documents that `atc` does not auto-load `.env` files.
+- Updated `SECURITY.md` supported versions to `0.5.x` and corrected `.claude-plugin/plugin.json` to the current version.
+
+### Fixed
+- Popup "Let my assistant use this tab" now routes its pin request through the auto-connecting daemon client with a bounded timeout (#43).
+- Refreshed `playwright-core` and `@types/node` within their declared ranges.
 
 ## [0.5.1] - 2026-11-20
 

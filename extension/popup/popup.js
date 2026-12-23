@@ -42,11 +42,38 @@ function isHttpUrl(url) {
   return typeof url === "string" && /^https?:\/\//i.test(url);
 }
 
+let activeTabSnapshot = null;
+
 async function showTab() {
   const tab = await activeTab();
+  activeTabSnapshot = tab ?? null;
   tabTitle.textContent = (tab && tab.title) || "No tab";
   tabUrl.textContent = (tab && tab.url) || "";
   await syncKeepAliveToggle(tab);
+}
+
+function permissionPattern(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return `${parsed.protocol}//${parsed.hostname}/*`;
+  } catch {
+    return null;
+  }
+}
+
+/** Ask for site access inside the button click, before any other await. */
+async function ensureHostAccess(tab) {
+  if (!tab || !isHttpUrl(tab.url)) return false;
+  if (permissionPattern(tab.url) === null) return false;
+  if (chrome.permissions === undefined || typeof chrome.permissions.request !== "function") return true;
+  try {
+    // Viewport screenshots need <all_urls> or activeTab; this optional scope is
+    // granted only at share time and is revoked when sharing ends.
+    return (await chrome.permissions.request({ origins: ["<all_urls>"] })) === true;
+  } catch {
+    return false;
+  }
 }
 
 async function syncKeepAliveToggle(tab) {
@@ -91,6 +118,11 @@ function showFeedback(reply) {
 async function bindActiveTab() {
   bindButton.disabled = true;
   try {
+    const tab = activeTabSnapshot ?? (await activeTab());
+    if (!(await ensureHostAccess(tab))) {
+      showText("Site access was not granted, so this tab was not shared.");
+      return;
+    }
     showFeedback(await pinActiveTab());
   } catch {
     showFeedback({ ok: false, message: "Could not read the active tab. Reopen this popup." });

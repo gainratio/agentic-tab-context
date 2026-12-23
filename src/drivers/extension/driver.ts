@@ -106,8 +106,9 @@ export class ExtensionDriver implements BrowserDriver {
     return { url, title };
   }
 
-  async inspect(session: BrowserSession): Promise<PageState> {
-    return toPageState(await this.page(session, { op: "inspect" }));
+  async inspect(session: BrowserSession, maxChars = 0): Promise<PageState> {
+    const op: PageOp = maxChars > 0 ? { op: "inspect", maxChars } : { op: "inspect" };
+    return toPageState(await this.page(session, op));
   }
 
   click(session: BrowserSession, target: Target): Promise<ActionResult> {
@@ -134,7 +135,7 @@ export class ExtensionDriver implements BrowserDriver {
     await this.send(session, "keepalive", { enabled });
   }
 
-  async screenshot(session: BrowserSession, path: string, fullPage: boolean, redact = false): Promise<ScreenshotResult> {
+  async screenshot(session: BrowserSession, path: string, fullPage: boolean, redact = true): Promise<ScreenshotResult> {
     if (fullPage) throw new AtcError("UNSUPPORTED_ACTION", "full-page screenshots are not supported for live extension tabs");
     const dataUrl = String(await this.send(session, "screenshot", redact ? { redact: true } : {}));
     const absolute = resolve(path);

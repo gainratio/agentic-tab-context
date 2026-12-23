@@ -16,7 +16,7 @@ export const PAGE_AGENT_PATH = join(PACKAGE_ROOT, "extension", "page-agent.js");
 export type ActAction = "click" | "type" | "select";
 
 export type PageOp =
-  | { op: "inspect" }
+  | { op: "inspect"; maxChars?: number }
   | { op: "watch" }
   | { op: "unwatch" }
   | { op: "keepalive" }
@@ -86,13 +86,35 @@ export function toActionResult(raw: unknown): ActionResult {
 }
 
 export function toPageState(raw: unknown): PageState {
-  const state = (typeof raw === "object" && raw !== null ? raw : {}) as Partial<PageState>;
+  const state = (typeof raw === "object" && raw !== null ? raw : {}) as Partial<PageState> & {
+    ok?: unknown;
+    error?: unknown;
+    message?: unknown;
+    length?: unknown;
+    limit?: unknown;
+  };
+  if (state.ok === false) throw pageStateError(state);
   return {
     url: String(state.url ?? ""),
     title: String(state.title ?? ""),
     aria: String(state.aria ?? ""),
     provenance: "untrusted-page",
   };
+}
+
+interface RejectedPageState {
+  error?: unknown;
+  message?: unknown;
+  length?: unknown;
+  limit?: unknown;
+}
+
+function pageStateError(state: RejectedPageState): AtcError {
+  const details: Record<string, unknown> = {};
+  if (typeof state.length === "number") details.length = state.length;
+  if (typeof state.limit === "number") details.limit = state.limit;
+  const message = typeof state.message === "string" ? state.message : "the page snapshot was rejected";
+  return new AtcError(toErrorCode(state.error), message, details);
 }
 
 export function toEntries<T extends ConsoleEntry | NetworkEntry>(raw: unknown): T[] {

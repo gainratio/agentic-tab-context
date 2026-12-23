@@ -32,6 +32,7 @@ interface SidepanelModel {
   current: string | null;
   removed: number[];
   shareCalls: number[];
+  permissionRequests: string[][];
   messages: Array<{ type: string; tabId?: number; context?: string; enabled?: boolean }>;
   listeners: Array<(message: unknown) => void>;
   removeGate: Promise<void> | null;
@@ -92,6 +93,7 @@ async function sidepanel(): Promise<Page> {
         current,
         removed: [],
         shareCalls: [],
+        permissionRequests: [],
         messages: [],
         listeners: [],
         removeGate: null,
@@ -112,6 +114,11 @@ async function sidepanel(): Promise<Page> {
         permissions: {
           contains: async ({ origins }: { origins: string[] }) =>
             !origins.some((origin) => origin.includes("needsaccess")),
+          request: async ({ origins }: { origins: string[] }) => {
+            model.permissionRequests.push(origins);
+            return true;
+          },
+          remove: async () => true,
         },
         runtime: {
           sendMessage: async (message: { type: string; tabId?: number; context?: string; enabled?: boolean }) => {
@@ -262,6 +269,8 @@ it("shares one selected tab through inline confirmation, not a modal", async () 
   await waitForVisible(row(page, 9).locator(".badge-shared"));
   await waitForText(page.locator("#shared-count"), "3");
   expect((await messages(page)).some((message) => message.type === "atc:share" && message.tabId === 9)).toBe(true);
+  const requests = await page.evaluate(() => (globalThis as unknown as { __atcTest: { permissionRequests: string[][] } }).__atcTest.permissionRequests);
+  expect(requests).toContainEqual(["<all_urls>"]);
   await waitForContains(page.locator("#toast"), "Shared");
 });
 
@@ -282,6 +291,8 @@ it("confirms multi-tab shares with a sheet that lists every title and domain", a
   await waitForVisible(row(page, 9).locator(".badge-shared"));
   await waitForVisible(row(page, 10).locator(".badge-shared"));
   await waitForText(page.locator("#shared-count"), "4");
+  const requests = await page.evaluate(() => (globalThis as unknown as { __atcTest: { permissionRequests: string[][] } }).__atcTest.permissionRequests);
+  expect(requests.at(-1)).toEqual(["<all_urls>"]);
 });
 
 it("keeps sensitive rows locked until their own explicit confirmation", async () => {

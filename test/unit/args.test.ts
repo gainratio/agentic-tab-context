@@ -59,6 +59,7 @@ const HAPPY: ReadonlyArray<readonly [string, string[], unknown]> = [
   ["inspect", ["inspect", "--context", CTX], { method: "inspect", params: { context: CTX } }],
   ["screenshot", ["screenshot"], { method: "screenshot", params: {} }],
   ["screenshot redact", ["screenshot", "--redact"], { method: "screenshot", params: { redact: true } }],
+  ["screenshot no-redact", ["screenshot", "--no-redact"], { method: "screenshot", params: { redact: false } }],
   [
     "screenshot all flags",
     ["screenshot", "--out", "/tmp/a.png", "--full-page", "-c", CTX],
@@ -211,6 +212,7 @@ const INVALID: ReadonlyArray<readonly [string, string[], RegExp]> = [
   ["type missing target", ["type", "--value", "x"], /type: a target is required/],
   ["value on click", ["click", "--role", "button", "--value", "x"], /click: unknown flag --value/],
   ["keepalive bad mode", ["keepalive", "forever"], /keepalive: mode must be one of/],
+  ["screenshot conflicting redaction", ["screenshot", "--redact", "--no-redact"], /either --redact or --no-redact/],
 ];
 
 describe("parseArgs rejects malformed input with INVALID_ARGUMENT", () => {
