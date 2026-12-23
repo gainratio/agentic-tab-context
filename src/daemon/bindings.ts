@@ -20,14 +20,23 @@ export function bindingsResponse(registry: ContextRegistry, params: Params, keep
     query: optionalString(params, "query"),
     browser: optionalBrowser(params),
   });
-  return { ok: true, ...listBindings(registry, filter, keepAlive) };
+  const workspace = typeof params.workspace === "string" && params.workspace !== "" ? params.workspace : undefined;
+  return { ok: true, ...listBindings(registry, filter, keepAlive, workspace) };
 }
 
 /** Open contexts in registry (createdAt, id) order, optionally filtered, with no guessed fields. */
-export function listBindings(registry: ContextRegistry, filter: BindingFilter = {}, keepAlive?: KeepAliveTracker): BindingList {
-  const current = registry.current;
-  const bindings = registry
-    .list()
+export function listBindings(
+  registry: ContextRegistry,
+  filter: BindingFilter = {},
+  keepAlive?: KeepAliveTracker,
+  workspace?: string,
+): BindingList {
+  const all = registry.list();
+  const scoped = workspace === undefined ? all : all.filter((ctx) => ctx.workspaceId === workspace);
+  const current = workspace === undefined
+    ? registry.current
+    : (scoped.some((ctx) => ctx.id === registry.current) ? registry.current : null);
+  const bindings = scoped
     .filter((ctx) => ctx.status === "open")
     .filter((ctx) => matchesFilter(ctx, filter))
     .map((ctx) => toBinding(ctx, current, keepAlive));
@@ -37,6 +46,7 @@ export function listBindings(registry: ContextRegistry, filter: BindingFilter = 
 function toBinding(ctx: TabContext, current: string | null, keepAlive?: KeepAliveTracker): BindingView {
   return {
     context: ctx.id,
+    workspaceId: ctx.workspaceId,
     tabId: ctx.tabId ?? null,
     browser: ctx.browser,
     source: ctx.source ?? null,

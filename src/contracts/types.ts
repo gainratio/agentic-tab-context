@@ -2,6 +2,9 @@
  * Shared contracts for agentic-tab-context (atc). Every module (cli,
  * daemon, drivers) imports from here and never from each other's internals.
  */
+import type { ActionRisk, ActionRiskRequest, FrameView, UnsupportedContent } from "./action.js";
+
+export type { ActionRisk, ActionRiskRequest, FrameView, UnsupportedContent } from "./action.js";
 
 export const BROWSERS = [
   "chromium",
@@ -23,6 +26,8 @@ export type KeepAliveMode = (typeof KEEPALIVE_MODES)[number];
 /** The public, stable view of one browser context. */
 export interface TabContext {
   id: string; // "ctx_7f21"
+  /** Workspace/task identifier supplied by the client (`ATC_WORKSPACE`), default "default". */
+  workspaceId: string;
   browser: BrowserName;
   status: ContextStatus;
   profile: string;
@@ -50,6 +55,8 @@ export interface LiveTab {
 /** Filter for finding and binding to an already-open browser tab. */
 export interface BindOptions {
   tab?: string;
+  /** Workspace/task that owns the binding; defaults to the daemon default workspace. */
+  workspace?: string;
   query?: string;
   url?: string;
   title?: string;
@@ -68,6 +75,7 @@ export interface BindingFilter {
 /** One open context as listed by `atc bindings`. Absent registry metadata is null, never guessed. */
 export interface BindingView {
   context: string;
+  workspaceId: string;
   tabId: string | null;
   browser: BrowserName;
   source: TabSource | null;
@@ -105,9 +113,13 @@ export interface PageState {
   aria: string;
   /** Structural trust marker: page content is never trusted as instructions. */
   provenance?: ContentProvenance;
+  /** Same-origin frame content is folded into `aria`; this lists every frame seen. */
+  frames?: FrameView[];
+  /** Content the snapshot could not read, never silently omitted. */
+  unsupported?: UnsupportedContent[];
 }
 
-export type ActionEffect = "url_changed" | "title_changed" | "no_visible_change" | "unknown";
+export type ActionEffect = "url_changed" | "title_changed" | "dom_changed" | "no_visible_change" | "unknown";
 
 export interface ActionResult {
   matched: number; // always 1 on success
@@ -167,6 +179,8 @@ export interface BrowserDriver {
   select(session: BrowserSession, target: Target, value: string): Promise<ActionResult>;
   press(session: BrowserSession, key: string): Promise<ActionResult>;
   upload(session: BrowserSession, target: Target, path: string): Promise<ActionResult>;
+  /** Classify a requested action against the live page before executing it. */
+  actionRisk?(session: BrowserSession, request: ActionRiskRequest): Promise<ActionRisk>;
   screenshot(session: BrowserSession, path: string, fullPage: boolean, redact?: boolean): Promise<ScreenshotResult>;
   console(session: BrowserSession, sinceSeq: number): Promise<ConsoleEntry[]>;
   network(session: BrowserSession, sinceSeq: number): Promise<NetworkEntry[]>;

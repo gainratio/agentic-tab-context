@@ -45,6 +45,9 @@ function describeError(error) {
   if (/No tab with id/i.test(message)) return { error: "CONTEXT_CLOSED", message: "the bound tab was closed" };
   if (/Timed out/i.test(message)) return { error: "TIMEOUT", message };
   if (/Cannot access|cannot be scripted|chrome:\/\//i.test(message)) return { error: "UNSUPPORTED_ACTION", message };
+  if (/<'all_urls>'|'activeTab' permission|must request permission/i.test(message)) {
+    return { error: "PERMISSION_MISSING", message: "Screenshots need the side panel's Allow screenshots permission while tabs are shared." };
+  }
   return { error: "ACTION_FAILED", message };
 }
 

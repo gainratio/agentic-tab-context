@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AtcError, toErrorCode } from "../contracts/errors.js";
 import { assertSafeUploadPath } from "../contracts/path-policy.js";
-import type { ActionResult, ConsoleEntry, NetworkEntry, PageState, Target } from "../contracts/types.js";
+import type { ActionRisk, ActionResult, FrameView, PageState, Target, UnsupportedContent } from "../contracts/types.js";
 import { describeTarget } from "./target.js";
 
 export const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -23,13 +23,15 @@ export type PageOp =
   | { op: "logs"; kind: "console" | "network"; since: number }
   | { op: "act"; action: ActAction; target: Target; label: string; value?: string }
   | { op: "press"; key: string }
-  | { op: "upload"; target: Target; label: string; files: ReadonlyArray<{ name: string; type: string; base64: string }> };
+  | { op: "upload"; target: Target; label: string; files: ReadonlyArray<{ name: string; type: string; base64: string }> }
+  | { op: "risk"; action: "click" | "type" | "select" | "press" | "upload" | "navigate"; target?: Target; label?: string; key?: string; url?: string }
+  | { op: "signature" };
 
 let cachedSource: string | undefined;
 
 /** A self-contained script expression that runs `op` and evaluates to its JSON result. */
 export function pageExpression(op: PageOp): string {
-  cachedSource ??= ["page-agent-watch.js", "page-agent-actions.js", "page-agent.js"].map((file) => readFileSync(join(PACKAGE_ROOT, "extension", file), "utf8")).join("\n");
+  cachedSource ??= ["page-agent-watch.js", "page-agent-actions.js", "page-agent-snapshot.js", "page-agent.js"].map((file) => readFileSync(join(PACKAGE_ROOT, "extension", file), "utf8")).join("\n");
   return `${cachedSource}\n;JSON.stringify(globalThis.__atcAgent.run(${JSON.stringify(op)}))`;
 }
 
@@ -85,6 +87,33 @@ export function toActionResult(raw: unknown): ActionResult {
   throw new AtcError(toErrorCode(result.error), message, details);
 }
 
+export interface PageSignature {
+  url: string;
+  title: string;
+  dom?: string;
+}
+
+export function toActionRisk(raw: unknown): ActionRisk {
+  const result = (typeof raw === "object" && raw !== null ? raw : {}) as { ok?: unknown; error?: unknown; message?: unknown; matched?: unknown; risk?: unknown; summary?: unknown };
+  if (result.ok !== true) {
+    const message = typeof result.message === "string" ? result.message : "the page action risk check failed";
+    const details = typeof result.matched === "number" ? { matched: result.matched } : {};
+    throw new AtcError(toErrorCode(result.error), message, details);
+  }
+  const risk = result.risk === "commit" || result.risk === "input" ? result.risk : "read";
+  const summary = typeof result.summary === "string" && result.summary !== "" ? result.summary.slice(0, 240) : "action";
+  return { risk, summary };
+}
+
+export function toPageSignature(raw: unknown): PageSignature {
+  const value = (typeof raw === "object" && raw !== null ? raw : {}) as { url?: unknown; title?: unknown; dom?: unknown };
+  return {
+    url: String(value.url ?? ""),
+    title: String(value.title ?? ""),
+    ...(typeof value.dom === "string" ? { dom: value.dom } : {}),
+  };
+}
+
 export function toPageState(raw: unknown): PageState {
   const state = (typeof raw === "object" && raw !== null ? raw : {}) as Partial<PageState> & {
     ok?: unknown;
@@ -99,7 +128,28 @@ export function toPageState(raw: unknown): PageState {
     title: String(state.title ?? ""),
     aria: String(state.aria ?? ""),
     provenance: "untrusted-page",
+    ...frameMetadata(state),
   };
+}
+
+function frameMetadata(state: Partial<PageState>): Pick<PageState, "frames" | "unsupported"> {
+  return { frames: toFrames(state.frames), unsupported: toUnsupported(state.unsupported) };
+}
+
+function toFrames(raw: unknown): FrameView[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 100).flatMap((item) => {
+    const frame = (typeof item === "object" && item !== null ? item : {}) as Partial<FrameView>;
+    return [{ url: String(frame.url ?? "").slice(0, 500), title: String(frame.title ?? "").slice(0, 240), supported: frame.supported === true, ...(typeof frame.reason === "string" ? { reason: frame.reason.slice(0, 80) } : {}) }];
+  });
+}
+
+function toUnsupported(raw: unknown): UnsupportedContent[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 100).flatMap((item) => {
+    const entry = (typeof item === "object" && item !== null ? item : {}) as Partial<UnsupportedContent>;
+    return [{ kind: String(entry.kind ?? "unknown").slice(0, 80), ...(typeof entry.detail === "string" ? { detail: entry.detail.slice(0, 500) } : {}) }];
+  });
 }
 
 interface RejectedPageState {
@@ -117,6 +167,5 @@ function pageStateError(state: RejectedPageState): AtcError {
   return new AtcError(toErrorCode(state.error), message, details);
 }
 
-export function toEntries<T extends ConsoleEntry | NetworkEntry>(raw: unknown): T[] {
-  return Array.isArray(raw) ? (raw as T[]) : [];
-}
+
+export { toEntries } from "./log-entries.js";

@@ -98,9 +98,9 @@ describe("sensitive-tab enforcement", () => {
     expect(extension.bound).toEqual([]);
   });
 
-  it("binds safe tabs through the agent path, unchanged", async () => {
+  it("binds safe tabs through the agent path without silently retargeting the current tab", async () => {
     const bound = await service.handle({ method: "bind", params: { tab: SAFE.tabId } });
-    expect(bound).toMatchObject({ ok: true, source: "extension", tabId: SAFE.tabId, current: true });
+    expect(bound).toMatchObject({ ok: true, source: "extension", tabId: SAFE.tabId, current: false });
     expect(extension.bound).toEqual([SAFE.tabId]);
   });
 
@@ -192,8 +192,8 @@ describe("shareFromExtension", () => {
     const second = await service.shareFromExtension(SAFE.tabId);
     expect(second).not.toBe(first);
     const ambiguous = await service.handle({ method: "inspect", params: {} });
-    expect(ambiguous).toMatchObject({ ok: false, error: "NO_CURRENT_CONTEXT" });
-    expect((ambiguous as { bindings?: unknown[] }).bindings).toHaveLength(2);
+    expect(ambiguous).toMatchObject({ ok: false, error: "AMBIGUOUS_TARGET" });
+    expect((ambiguous as { contexts?: unknown[] }).contexts).toHaveLength(2);
   });
 
   it("rejects unknown tab ids and tabs from other sources", async () => {

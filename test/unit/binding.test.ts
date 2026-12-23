@@ -82,14 +82,18 @@ describe("binding through the daemon", () => {
 
   afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-  it("binds the matching open tab, makes it current, and drives it", async () => {
+  it("binds the matching open tab without retargeting, and drives it when --use is explicit", async () => {
     expect(await service.handle({ method: "bind", params: { query: "aml-filter" } })).toMatchObject({
       ok: true,
       context: "ctx_0010",
       tabId: "macos:safari:1:1",
       source: "macos",
-      current: true,
+      current: false,
       reused: false,
+    });
+    expect(await service.handle({ method: "bind", params: { query: "aml-filter", use: true } })).toMatchObject({
+      context: "ctx_0010",
+      current: true,
     });
     expect(live.bound).toEqual(["macos:safari:1:1"]);
     expect(await service.handle({ method: "inspect", params: {} })).toMatchObject({ ok: true, context: "ctx_0010" });
@@ -114,7 +118,7 @@ describe("binding through the daemon", () => {
     const bound = await service.handle({ method: "bind", params: { tab: tab.tabId } });
     expect(bound).toMatchObject({ ok: true, source: "extension", reused: false });
     expect(bound.ok && bound.context).not.toBe(opened.ok && opened.context);
-    await service.handle({ method: "click", params: { target: { kind: "text", text: "Submit" } } });
+    await service.handle({ method: "click", params: { context: String(bound.context), target: { kind: "text", text: "Submit" } } });
     expect(extension.bound).toEqual([tab.tabId]);
     expect(managed.calls.filter((call) => call.method === "click")).toHaveLength(0);
     expect(extension.calls.filter((call) => call.method === "click")).toHaveLength(1);

@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 This section is prepared as `0.5.2`; it has not been tagged, published to npm, or submitted to the Chrome Web Store. The live store and npm version is `0.5.1`.
 
 ### Added
+- Destructive-action confirmation: clicks on destructive controls, form submits, uploads, password/one-time-code/payment typing, and navigation away from unsaved form data now return `CONFIRMATION_REQUIRED` with a single-use id. `atc confirm <id>` executes exactly that pending request once; `atc deny <id>` cancels; pending ids expire after two minutes (`ATC_CONFIRM_TTL_MS`).
+- `atc audit [limit]` and a sanitized append-only `audit.log` for shared-tab, binding, confirmation, and action events.
+- Workspace ids (`ATC_WORKSPACE`) on contexts/bindings, workspace-scoped targeting and listings, and structured `inspect.frames` / `inspect.unsupported` metadata for same-origin frames and unsupported content.
+- `ACTION_NO_EFFECT`: an action that changes no URL, title, or DOM/control value is no longer reported as success; effects now distinguish `dom_changed` from `no_visible_change`.
+- `atc screenshot --allow-outside` for explicit `--out` paths outside the managed screenshots folder.
 - Included the published Chrome Web Store extension ID (`bdjnjipgnacnpgomkcbabgabejmjkllb`) in `atc setup` and `atc doctor`'s default native-host allowlist so Chrome Web Store installs connect automatically without setting `ATC_EXTENSION_IDS` (#40).
 - Added a reproducible latency/memory baseline (`scripts/perf-baseline.mjs`), a regression-guard test, and published numbers in `docs/ATC-PERFORMANCE.md`.
 - Added a real-extension unshared-consent end-to-end test and MV2/MV3 manifest-parity coverage.
@@ -15,9 +20,11 @@ This section is prepared as `0.5.2`; it has not been tagged, published to npm, o
 - Added `ATC_INSPECT_MAX_CHARS` (default 100,000) and the typed `SNAPSHOT_TOO_LARGE` error for oversized inspect snapshots.
 
 ### Changed
-- `atc screenshot` now masks password, one-time-code, and card controls by default for extension and managed viewport captures; `--no-redact` explicitly opts out. The CLI and bundled skill docs were updated.
-- Extension host access moved from install-time `host_permissions` to `optional_host_permissions`: the browser asks for access when the user shares a tab, and access is revoked on unshare or when shared tabs close. `tabs` and `scripting` remain; see the security status for the Chrome screenshot-API limitation that keeps the optional grant broad.
-- Console and network responses now carry `provenance: "untrusted-page"`; page-world capture is documented as forgeable.
+- `atc screenshot` now masks password, one-time-code, and card controls **plus canvas, video, and cross-origin iframe regions** by default for extension and managed viewport captures; `--no-redact` explicitly opts out. `--out` inside the managed screenshots folder follows the 24h retention policy; paths outside it need `--allow-outside` and are never auto-pruned. The CLI and bundled skill docs were updated.
+- Extension host access moved from install-time `host_permissions` to `optional_host_permissions`: the share click now requests only the selected origins, and access is revoked on unshare or when shared tabs close. Chrome's `captureVisibleTab` cannot work from per-origin grants, so screenshots require an explicit **Allow screenshots** side-panel click that requests `<all_urls>` only while tabs stay shared; the toolbar popup requests only its active tab's origin. `tabs` and `scripting` remain.
+- Unqualified page commands now fail with `AMBIGUOUS_TARGET` when more than one context is in scope; `atc bind` no longer retargets without `--use`, and `open extension`/macOS no longer fall back to the first tab.
+- Console and network responses now carry `provenance: "untrusted-page"` and every page-world entry is type-, length-, and URL-scheme-validated before it reaches the daemon; page-world capture remains documented as forgeable and is not security evidence.
+- Tab lifecycle reconciliation now handles `onReplaced` by forgetting the removed tab and `onAttached`/`onDetached`/`onMoved` by refreshing identity and active state; a moved tab keeps its context.
 - Release status is now truthful: Chrome Web Store `0.5.1` is live (2026-11-20), npm `0.5.1` was published after tag `v0.5.1`, and tag `v0.5.1` lacks #40 and #43.
 - README source map now includes `src/transport`; the unsupported Cursor claim was removed; `.env.example` uses `auth-token` and `extension.sock` and documents that `atc` does not auto-load `.env` files.
 - Updated `SECURITY.md` supported versions to `0.5.x` and corrected `.claude-plugin/plugin.json` to the current version.

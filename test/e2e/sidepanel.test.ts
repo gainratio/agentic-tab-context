@@ -33,6 +33,7 @@ interface SidepanelModel {
   removed: number[];
   shareCalls: number[];
   permissionRequests: string[][];
+  captureAllowed: boolean;
   messages: Array<{ type: string; tabId?: number; context?: string; enabled?: boolean }>;
   listeners: Array<(message: unknown) => void>;
   removeGate: Promise<void> | null;
@@ -94,6 +95,7 @@ async function sidepanel(): Promise<Page> {
         removed: [],
         shareCalls: [],
         permissionRequests: [],
+        captureAllowed: false,
         messages: [],
         listeners: [],
         removeGate: null,
@@ -113,9 +115,10 @@ async function sidepanel(): Promise<Page> {
         windows: { getCurrent: async () => ({ id: 1 }) },
         permissions: {
           contains: async ({ origins }: { origins: string[] }) =>
-            !origins.some((origin) => origin.includes("needsaccess")),
+            origins.every((origin) => (origin === "<all_urls>" ? model.captureAllowed : !origin.includes("needsaccess"))),
           request: async ({ origins }: { origins: string[] }) => {
             model.permissionRequests.push(origins);
+            if (origins.includes("<all_urls>")) model.captureAllowed = true;
             return true;
           },
           remove: async () => true,
@@ -270,7 +273,8 @@ it("shares one selected tab through inline confirmation, not a modal", async () 
   await waitForText(page.locator("#shared-count"), "3");
   expect((await messages(page)).some((message) => message.type === "atc:share" && message.tabId === 9)).toBe(true);
   const requests = await page.evaluate(() => (globalThis as unknown as { __atcTest: { permissionRequests: string[][] } }).__atcTest.permissionRequests);
-  expect(requests).toContainEqual(["<all_urls>"]);
+  expect(requests).toContainEqual(["https://docs.stripe.com/*"]);
+  expect(requests).not.toContainEqual(["<all_urls>"]);
   await waitForContains(page.locator("#toast"), "Shared");
 });
 
@@ -292,6 +296,25 @@ it("confirms multi-tab shares with a sheet that lists every title and domain", a
   await waitForVisible(row(page, 10).locator(".badge-shared"));
   await waitForText(page.locator("#shared-count"), "4");
   const requests = await page.evaluate(() => (globalThis as unknown as { __atcTest: { permissionRequests: string[][] } }).__atcTest.permissionRequests);
+  expect(requests.at(-1)).toEqual(expect.arrayContaining(["https://docs.stripe.com/*", "https://www.figma.com/*"]));
+  expect(requests.at(-1)).not.toContain("<all_urls>");
+});
+
+it("asks for broad screenshot access only from an explicit user gesture", async () => {
+  const page = await sidepanel();
+  await waitForVisible(page.locator("#capture-notice"));
+  await row(page, 9).locator("[data-select-id]").check();
+  await page.locator("#share-selected").click();
+  await waitForVisible(page.locator("#inline-confirm"));
+  await page.locator("#inline-share").click();
+  await waitForVisible(row(page, 9).locator(".badge-shared"));
+  let requests = await page.evaluate(() => (globalThis as unknown as { __atcTest: { permissionRequests: string[][] } }).__atcTest.permissionRequests);
+  expect(requests).toContainEqual(["https://docs.stripe.com/*"]);
+  expect(requests).not.toContainEqual(["<all_urls>"]);
+  expect(await page.locator("#capture-notice").isVisible()).toBe(true);
+  await page.locator("#capture-enable").click();
+  await waitForHidden(page.locator("#capture-notice"));
+  requests = await page.evaluate(() => (globalThis as unknown as { __atcTest: { permissionRequests: string[][] } }).__atcTest.permissionRequests);
   expect(requests.at(-1)).toEqual(["<all_urls>"]);
 });
 

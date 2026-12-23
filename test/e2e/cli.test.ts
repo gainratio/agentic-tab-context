@@ -61,7 +61,9 @@ describe("atc end to end (managed window)", () => {
     const ambiguous = await atc("click", "--role", "button", "--name", "Delete");
     expect(ambiguous.code).toBe(1);
     expect(ambiguous.json).toMatchObject({ ok: false, error: "AMBIGUOUS_TARGET", matched: 2 });
-    expect((await atc("click", "--role", "button", "--name", "Delete", "--nth", "1")).json).toMatchObject({ ok: true, matched: 1 });
+    const destructive = await atc("click", "--role", "button", "--name", "Delete", "--nth", "0");
+    expect(destructive.json).toMatchObject({ ok: false, error: "CONFIRMATION_REQUIRED", method: "click" });
+    expect((await atc("confirm", String(destructive.json.confirmation))).json).toMatchObject({ ok: true, matched: 1 });
     expect((await atc("click", "--role", "button", "--name", "Nope")).json).toMatchObject({ ok: false, error: "TARGET_NOT_FOUND" });
   });
 

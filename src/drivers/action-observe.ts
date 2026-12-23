@@ -1,15 +1,16 @@
 import type { ActionResult } from "../contracts/types.js";
-import { actionEffect, type LocationSnapshot } from "./action-effect.js";
+import { actionEffect, type PageSignature } from "./action-effect.js";
 
 /** Attach a best-effort effect to a successful action without changing failures. */
 export async function observedAction(
   run: () => Promise<ActionResult>,
-  before: () => LocationSnapshot | undefined,
-  after: () => Promise<LocationSnapshot | null>,
+  before: () => Promise<PageSignature | undefined>,
+  after: () => Promise<PageSignature | null>,
 ): Promise<ActionResult> {
+  const previous = await before().catch(() => undefined);
   const result = await run();
-  const previous = before();
-  const next = await after();
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  const next = await after().catch(() => null);
   if (previous === undefined || next === null) return { ...result, effect: "unknown" };
   return { ...result, effect: actionEffect(previous, next) };
 }

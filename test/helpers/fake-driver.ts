@@ -9,6 +9,8 @@
  */
 import { writeFile } from "node:fs/promises";
 import type {
+  ActionRisk,
+  ActionRiskRequest,
   ActionResult,
   BrowserDriver,
   BrowserName,
@@ -54,6 +56,7 @@ export class FakeDriver implements BrowserDriver {
   private counter = 0;
   private readonly failures = new Map<string, unknown>();
   private readonly actionResults = new Map<string, ActionResult>();
+  private readonly actionRisks = new Map<string, ActionRisk>();
 
   constructor(name: BrowserName = "chromium") {
     this.name = name;
@@ -149,6 +152,14 @@ export class FakeDriver implements BrowserDriver {
 
   setActionResult(method: "click" | "type" | "select" | "press" | "upload", result: ActionResult): void {
     this.actionResults.set(method, result);
+  }
+
+  setActionRisk(action: ActionRiskRequest["action"], risk: ActionRisk): void {
+    this.actionRisks.set(action, risk);
+  }
+
+  actionRisk(session: BrowserSession, request: ActionRiskRequest): Promise<ActionRisk> {
+    return this.page("actionRisk", session, [request], () => this.actionRisks.get(request.action) ?? { risk: "read", summary: request.action });
   }
 
   click(session: BrowserSession, target: Target): Promise<ActionResult> {

@@ -66,6 +66,7 @@ export function requireBrowser(params: Params): BrowserName {
 export function parseBindOptions(params: Params): BindOptions {
   return definedOnly({
     tab: optionalString(params, "tab"),
+    workspace: optionalString(params, "workspace"),
     query: optionalString(params, "query"),
     url: optionalString(params, "url"),
     title: optionalString(params, "title"),
@@ -79,6 +80,12 @@ export function parseBindOptions(params: Params): BindOptions {
 /** Drop undefined fields so optional properties are absent rather than present-but-undefined. */
 export function definedOnly<T extends object>(value: { [K in keyof T]: T[K] | undefined }): T {
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
+}
+
+/** Optional workspace qualification supplied by the client request envelope. */
+export function workspaceOf(params: Params): string | undefined {
+  const value = params.workspace;
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
 }
 
 export function profileParam(params: Params): string {

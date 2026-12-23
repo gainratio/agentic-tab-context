@@ -8,8 +8,9 @@ import { KEEPALIVE_ALARM, dropKeepAliveTab, isTabKeepAlive, pulseKeepAliveTabs, 
 import { runConnectedCommand, setCaptureConnection } from "./sw/lifecycle.js";
 import { sweepHostPermissions, sweepHostPermissionsAfterTabClosed } from "./sw/permissions.js";
 import { activateContext, connect, isConnected, pinTab, requestBindings, setContextKeepAlive, setMessageHandler, shareTab, unshareContext } from "./sw/native.js";
-import { runPageOp, watchedTabs } from "./sw/page.js";
+import { runPageOp, setWatched, watchedTabs } from "./sw/page.js";
 import { parseSidepanelMessage } from "./sw/requests.js";
+import { forgetTab, replacedTab } from "./sw/tab-events.js";
 import { pushTabs } from "./sw/tabs.js";
 
 /** Chrome's minimum alarm period; only used to retry if the native host is not installed yet. */
@@ -158,15 +159,20 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (change.status === "complete" || change.title || change.url) scheduleTabsChanged();
 });
 listen(chrome.tabs.onCreated, () => scheduleTabsChanged());
+const tabEventDeps = {
+  setWatched: (tabId, watched) => setWatched(tabId, watched),
+  dropKeepAlive: (tabId) => dropKeepAliveTab(tabId),
+  sweepHostPermissions: (tabId) => sweepHostPermissionsAfterTabClosed(tabId),
+  scheduleChanged: () => scheduleTabsChanged(),
+};
 listen(chrome.tabs.onRemoved, (tabId) => {
-  void dropKeepAliveTab(tabId);
-  void sweepHostPermissionsAfterTabClosed(tabId);
+  void forgetTab(tabId, tabEventDeps);
   scheduleTabsChanged();
 });
-listen(chrome.tabs.onMoved, () => scheduleTabsChanged());
-listen(chrome.tabs.onReplaced, () => scheduleTabsChanged());
-listen(chrome.tabs.onActivated, () => scheduleTabsChanged());
-listen(chrome.windows.onFocusChanged, () => scheduleTabsChanged());
+for (const event of [chrome.tabs.onMoved, chrome.tabs.onAttached, chrome.tabs.onDetached, chrome.tabs.onActivated, chrome.windows.onFocusChanged]) {
+  listen(event, () => scheduleTabsChanged());
+}
+listen(chrome.tabs.onReplaced, (addedTabId, removedTabId) => void replacedTab(addedTabId, removedTabId, tabEventDeps));
 
 async function handlePopupMessage(message) {
   if (message?.type === "atc:pin") return pinActiveTab(message.tabId);
@@ -190,5 +196,4 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   void handleSidepanelRequest(request).then(sendResponse, (e) => sendResponse({ ok: false, message: e instanceof Error ? e.message : String(e) }));
   return true;
 });
-
 void start();

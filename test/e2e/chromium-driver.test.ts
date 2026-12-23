@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, stat, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -104,7 +104,7 @@ describe("ChromiumDriver (e2e, headless)", () => {
   });
 
   it("clicks a uniquely matched button", async () => {
-    expect(await driver.click(session, save)).toEqual({ matched: 1 });
+    expect(await driver.click(session, save)).toMatchObject({ matched: 1 });
   });
 
   it("refuses an ambiguous target and reports the match count", async () => {
@@ -113,7 +113,7 @@ describe("ChromiumDriver (e2e, headless)", () => {
   });
 
   it("uses nth as the explicit escape hatch", async () => {
-    expect(await driver.click(session, { ...deleteButton, nth: 1 })).toEqual({ matched: 1 });
+    expect(await driver.click(session, { ...deleteButton, nth: 1 })).toMatchObject({ matched: 1 });
   });
 
   it("rejects an out-of-range nth with TARGET_NOT_FOUND", async () => {
@@ -139,7 +139,7 @@ describe("ChromiumDriver (e2e, headless)", () => {
 
   it("types into a labelled field and the page sees the value", async () => {
     const value = "Blue Shirt 42";
-    expect(await driver.type(session, { kind: "label", label: "Product Name" }, value)).toEqual({ matched: 1 });
+    expect(await driver.type(session, { kind: "label", label: "Product Name" }, value)).toMatchObject({ matched: 1 });
     await driver.click(session, save);
     const state = await driver.inspect(session);
     expect(state.aria).toContain(`Saved: ${value}`);
@@ -157,9 +157,9 @@ describe("ChromiumDriver (e2e, headless)", () => {
 
   it("selects an option by label, falling back to value", async () => {
     const env: Target = { kind: "label", label: "Environment" };
-    expect(await driver.select(session, env, "Stage")).toEqual({ matched: 1 });
+    expect(await driver.select(session, env, "Stage")).toMatchObject({ matched: 1 });
     expect((await driver.inspect(session)).aria).toMatch(/combobox "Environment"[^\n]*\n(?:[^\n]*\n)*?[^\n]*option "Stage" \[selected\]/);
-    expect(await driver.select(session, env, "Prod")).toEqual({ matched: 1 });
+    expect(await driver.select(session, env, "Prod")).toMatchObject({ matched: 1 });
     await expectAtcError(driver.select(session, env, "Nope"), "TARGET_NOT_FOUND");
   });
 
@@ -223,6 +223,48 @@ describe("ChromiumDriver (e2e, headless)", () => {
     expect(result.path).toBe(path);
     expect(result.bytes).toBeGreaterThan(0);
     expect((await stat(path)).size).toBe(result.bytes);
+  });
+
+  it("masks canvas, video, and cross-origin iframe regions by default", async () => {
+    const other = await startFixtureServer();
+    try {
+      await driver.navigate(session, `${server.baseUrl}/app.html`);
+      const page = ownedContext(driver, session).pages()[0]!;
+      await page.evaluate((cross) => {
+        document.body.innerHTML = "";
+        const canvas = document.createElement("canvas");
+        canvas.width = 100; canvas.height = 60;
+        canvas.style.cssText = "position:fixed;left:0;top:0;width:200px;height:60px;background:rgb(0,200,0);z-index:1";
+        const video = document.createElement("video");
+        video.style.cssText = "position:fixed;left:0;top:80px;width:200px;height:60px;background:rgb(0,0,200);z-index:1";
+        const frame = document.createElement("iframe");
+        frame.id = "mask-frame";
+        frame.src = `${cross}/pricing.html`;
+        frame.style.cssText = "position:fixed;left:0;top:160px;width:200px;height:60px;border:0;z-index:1";
+        document.body.append(canvas, video, frame);
+      }, other.baseUrl);
+      await page.waitForFunction(() => Boolean((document.querySelector("#mask-frame") as HTMLIFrameElement | null)?.contentWindow));
+      const path = join(workDir, "masked-regions.png");
+      await driver.screenshot(session, path, false, true);
+      const data = `data:image/png;base64,${(await readFile(path)).toString("base64")}`;
+      for (const [x, y] of [[50, 30], [50, 110], [50, 190]] as Array<[number, number]>) {
+        const pixel = await page.evaluate(async ({ url, x, y }) => {
+          const image = new Image();
+          image.src = url;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width; canvas.height = image.height;
+          const drawing = canvas.getContext("2d")!;
+          drawing.drawImage(image, 0, 0);
+          return [...drawing.getImageData(x, y, 1, 1).data].slice(0, 3);
+        }, { url: data, x, y });
+        expect(pixel).toEqual([17, 17, 17]);
+      }
+      expect(await page.locator("[data-atc-redact]").count()).toBe(0);
+    } finally {
+      await other.close();
+      await driver.navigate(session, `${server.baseUrl}/app.html`);
+    }
   });
 
   it("supports back, forward and reload", async () => {

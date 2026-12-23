@@ -112,9 +112,9 @@ ATCUI.ensureHostAccess = async function ensureHostAccess(rows) {
   }
   const selected = (Array.isArray(rows) ? rows : []).filter((row) => ATCUI.permissionPattern(row && row.url) !== null);
   if (selected.length === 0) return true;
-  // Chrome's captureVisibleTab requires <all_urls> or activeTab; per-origin
-  // grants are enough for injection but not for viewport screenshots.
-  const patterns = ["<all_urls>"];
+  // Sharing asks only for the selected origins. Screenshots use a separate,
+  // explicit opt-in because captureVisibleTab cannot be satisfied per-origin.
+  const patterns = [...new Set(selected.map((row) => ATCUI.permissionPattern(row.url)).filter((pattern) => pattern !== null))];
   const granted = await ATCUI.requestHostScope(patterns);
   if (granted) for (const pattern of patterns) ATCUI.permissionCache.set(pattern, true);
   return granted;
@@ -157,6 +157,7 @@ ATCUI.applyBindings = function applyBindings(normalized) {
     ATCUI.state.connectionMessage = normalized.message || "atc is starting. Wait a moment or run `atc doctor`.";
   }
   ATCUI.renderAll();
+  void ATCUI.refreshCaptureAccess();
 };
 
 ATCUI.onRuntimeMessage = function onRuntimeMessage(message) {

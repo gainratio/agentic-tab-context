@@ -21,6 +21,14 @@ declare const chrome: {
     getAll(): Promise<{ origins: string[]; permissions: string[] }>;
     contains(query: { origins: string[] }): Promise<boolean>;
   };
+  tabs: {
+    get(id: number): Promise<{ windowId: number }>;
+    move(id: number, options: { windowId: number; index: number }): Promise<unknown>;
+  };
+  windows: {
+    create(options: { tabId: number; focused?: boolean }): Promise<{ id?: number }>;
+    remove(id: number): Promise<void>;
+  };
 };
 
 
@@ -107,10 +115,10 @@ describe("browser extension end to end", () => {
     expect(await worker.evaluate((host) => chrome.permissions.contains({ origins: [host] }), pattern)).toBe(true);
   });
 
-  it("binds to it instead of opening a new tab", async () => {
+  it("binds to it instead of opening a new tab without silently retargeting", async () => {
     const pagesBefore = context.pages().length;
     const bound = await atc("bind", "Fixture App", "--browser", "chromium");
-    expect(bound.json).toMatchObject({ ok: true, source: "extension", title: "Fixture App", current: true, reused: false });
+    expect(bound.json).toMatchObject({ ok: true, source: "extension", title: "Fixture App", current: false, reused: false });
     ctx = String(bound.json.context);
     expect(context.pages().length).toBe(pagesBefore);
     expect((await atc("bind", "Fixture App", "--browser", "chromium")).json).toMatchObject({ context: ctx, reused: true });
@@ -121,10 +129,14 @@ describe("browser extension end to end", () => {
     expect((await atc("type", "--label", "Product Name", "--value", "Blue Shirt")).json).toMatchObject({ ok: true, matched: 1 });
     expect((await atc("select", "--label", "Environment", "--value", "Stage")).json).toMatchObject({ ok: true });
     const saved = await atc("click", "--role", "button", "--name", "Save");
-    expect(saved.json).toMatchObject({ ok: true, matched: 1 });
-    expect(["no_visible_change", "url_changed", "title_changed", "unknown"]).toContain(saved.json.effect);
+    expect(saved.json).toMatchObject({ ok: true, matched: 1, effect: "dom_changed" });
     expect(await page.textContent("#status")).toBe("Saved: Blue Shirt");
     expect((await atc("click", "--role", "button", "--name", "Delete")).json).toMatchObject({ ok: false, error: "AMBIGUOUS_TARGET", matched: 2 });
+    const blocked = await atc("click", "--role", "button", "--name", "Delete", "--nth", "0");
+    expect(blocked.json).toMatchObject({ ok: false, error: "CONFIRMATION_REQUIRED", method: "click" });
+    expect(await page.getAttribute("body", "data-deleted")).toBeNull();
+    expect((await atc("confirm", String(blocked.json.confirmation))).json).toMatchObject({ ok: true, matched: 1, effect: "dom_changed" });
+    expect(await page.getAttribute("body", "data-deleted")).toBe("1");
   });
 
   it("does not disclose existing or edited password values through CLI inspect", async () => {
@@ -144,6 +156,22 @@ describe("browser extension end to end", () => {
     await page.getByLabel("Password", { exact: true }).evaluate((element) => { (element as HTMLInputElement).type = "text"; });
     expect(String((await atc("inspect")).json.aria)).not.toContain("EXTENSION_EDITED_PASSWORD");
     await page.locator("#password-fixture").evaluate((element) => element.remove());
+  });
+
+  it("traverses closed shadow roots and marks them as such in inspect", async () => {
+    await page.evaluate(() => {
+      const host = document.createElement("div");
+      host.id = "closed-host";
+      document.body.append(host);
+      host.attachShadow({ mode: "closed" }).innerHTML = "<p>Closed Secret</p><button>Closed Button</button>";
+    });
+    try {
+      const inspected = await atc("inspect");
+      expect(String(inspected.json.aria)).toContain("Closed Button");
+      expect(inspected.json.unsupported).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "closed-shadow-root" })]));
+    } finally {
+      await page.locator("#closed-host").evaluate((element) => element.remove());
+    }
   });
 
   it("masks secret fields for a default screenshot and removes the mask afterwards", async () => {
@@ -220,15 +248,78 @@ describe("browser extension end to end", () => {
       const extensionTab = tabs.find((tab) => tab.source === "extension");
       expect(extensionTab).toBeDefined();
       expect((await atc("bind", "--tab", String(extensionTab?.tabId))).json).toMatchObject({ ok: true, context: ctx, source: "extension", reused: true });
-      expect((await atc("type", "--label", "Product Name", "--value", "EXTENSION_IDENTITY_SENTINEL")).json).toMatchObject({ ok: true });
+      expect((await atc("inspect")).json).toMatchObject({ ok: false, error: "AMBIGUOUS_TARGET" });
+      expect((await atc("type", "--context", ctx, "--label", "Product Name", "--value", "EXTENSION_IDENTITY_SENTINEL")).json).toMatchObject({ ok: true });
       expect(await page.getByLabel("Product Name", { exact: true }).inputValue()).toBe("EXTENSION_IDENTITY_SENTINEL");
-      expect(String((await atc("inspect")).json.aria)).toContain("EXTENSION_IDENTITY_SENTINEL");
+      expect(String((await atc("inspect", "--context", ctx)).json.aria)).toContain("EXTENSION_IDENTITY_SENTINEL");
       const managedAria = String((await atc("inspect", "--context", managed)).json.aria);
       expect(managedAria).toContain("MANAGED_IDENTITY_SENTINEL");
       expect(managedAria).not.toContain("EXTENSION_IDENTITY_SENTINEL");
     } finally {
       await atc("close", "--context", managed);
       await atc("use", ctx);
+    }
+  });
+
+  it("reconciles a shared tab moved to another window without losing its binding", async () => {
+    const worker = context.serviceWorkers()[0]!;
+    const tab = tabsOf(await fixtureTabs()).find((entry) => entry.source === "extension");
+    const rawTabId = Number(String(tab?.tabId).split(":").at(-1));
+    const before = await worker.evaluate(async (id) => (await chrome.tabs.get(id)).windowId, rawTabId);
+    const newWindowId = await worker.evaluate(async (id) => {
+      const created = await chrome.windows.create({ tabId: id, focused: false });
+      return created.id;
+    }, rawTabId);
+    try {
+      expect((await atc("inspect", "--context", ctx)).json).toMatchObject({ ok: true });
+      await eventually(fixtureTabs, (result) => tabsOf(result).some((entry) => String(entry.tabId).endsWith(`:${rawTabId}`)));
+      expect((await atc("inspect", "--context", ctx)).json).toMatchObject({ ok: true });
+    } finally {
+      await worker.evaluate(async ({ id, windowId, extraWindowId }) => {
+        await chrome.tabs.move(id, { windowId, index: 0 });
+        if (typeof extraWindowId === "number") await chrome.windows.remove(extraWindowId).catch(() => undefined);
+      }, { id: rawTabId, windowId: before, extraWindowId: newWindowId });
+      await atc("use", ctx);
+    }
+  });
+
+  it("masks canvas, video, and cross-origin iframe regions in default screenshots", async () => {
+    const other = await startFixtureServer();
+    try {
+      await page.evaluate((cross) => {
+        document.body.innerHTML = "";
+        const canvas = document.createElement("canvas");
+        canvas.width = 100; canvas.height = 60;
+        canvas.style.cssText = "position:fixed;left:0;top:0;width:200px;height:60px;background:rgb(0,200,0);z-index:1";
+        const video = document.createElement("video");
+        video.style.cssText = "position:fixed;left:0;top:80px;width:200px;height:60px;background:rgb(0,0,200);z-index:1";
+        const frame = document.createElement("iframe");
+        frame.id = "mask-frame";
+        frame.src = `${cross}/pricing.html`;
+        frame.style.cssText = "position:fixed;left:0;top:160px;width:200px;height:60px;border:0;z-index:1";
+        document.body.append(canvas, video, frame);
+      }, other.baseUrl);
+      await page.waitForFunction(() => Boolean((document.querySelector("#mask-frame") as HTMLIFrameElement | null)?.contentWindow));
+      const shot = await atc("screenshot");
+      expect(shot.json).toMatchObject({ ok: true, redacted: true });
+      const data = `data:image/png;base64,${readFileSync(String(shot.json.path)).toString("base64")}`;
+      for (const [x, y] of [[50, 30], [50, 110], [50, 190]] as Array<[number, number]>) {
+        const pixel = await page.evaluate(async ({ url, x, y }) => {
+          const image = new Image();
+          image.src = url;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width; canvas.height = image.height;
+          const drawing = canvas.getContext("2d")!;
+          drawing.drawImage(image, 0, 0);
+          return [...drawing.getImageData(x, y, 1, 1).data].slice(0, 3);
+        }, { url: data, x, y });
+        expect(pixel).toEqual([17, 17, 17]);
+      }
+      expect(await page.locator("[data-atc-redact]").count()).toBe(0);
+    } finally {
+      await other.close();
+      await page.goto(`${fixtures.baseUrl}/app.html`);
     }
   });
 
@@ -274,12 +365,39 @@ describe("browser extension end to end", () => {
     expect(text).not.toMatch(/while-unbound|boom/);
   });
 
-  it("navigates, goes back, and takes a screenshot of the tab", async () => {
-    expect((await atc("goto", "/pricing.html")).json).toMatchObject({ ok: true, title: "Pricing" });
+  it("requires confirmation before navigating away from unsaved form data", async () => {
+    expect((await atc("type", "--label", "Product Name", "--value", "unsaved draft")).json).toMatchObject({ ok: true });
+    const blocked = await atc("goto", "/pricing.html");
+    expect(blocked.json).toMatchObject({ ok: false, error: "CONFIRMATION_REQUIRED", method: "goto" });
+    const navigated = await atc("confirm", String(blocked.json.confirmation));
+    expect(navigated.json).toMatchObject({ ok: true, title: "Pricing" });
     expect((await atc("back")).json).toMatchObject({ ok: true, title: "Fixture App" });
     const shot = await atc("screenshot");
     expect(shot.json).toMatchObject({ ok: true });
     expect(existsSync(String(shot.json.path)) && statSync(String(shot.json.path)).size > 0).toBe(true);
+  });
+
+  it("requires confirmation for a form submit and verifies its effect", async () => {
+    await page.evaluate(() => {
+      const form = document.createElement("form");
+      form.id = "confirm-fixture";
+      form.onsubmit = (event) => {
+        event.preventDefault();
+        document.body.dataset.submitted = "1";
+      };
+      form.innerHTML = '<label for="confirm-note">Note</label><input id="confirm-note"><button type="submit">Publish report</button>';
+      document.body.append(form);
+    });
+    const blocked = await atc("click", "--role", "button", "--name", "Publish report");
+    expect(blocked.json).toMatchObject({ ok: false, error: "CONFIRMATION_REQUIRED" });
+    expect(await page.getAttribute("body", "data-submitted")).toBeNull();
+    expect((await atc("confirm", String(blocked.json.confirmation))).json).toMatchObject({ ok: true, matched: 1, effect: "dom_changed" });
+    expect(await page.getAttribute("body", "data-submitted")).toBe("1");
+    await atc("type", "--label", "Note", "--value", "unsaved draft");
+    const navigation = await atc("goto", "/pricing.html");
+    expect(navigation.json).toMatchObject({ ok: false, error: "CONFIRMATION_REQUIRED" });
+    expect((await atc("confirm", String(navigation.json.confirmation))).json).toMatchObject({ ok: true, title: "Pricing" });
+    expect((await atc("goto", "/app.html")).json).toMatchObject({ ok: true, title: "Fixture App" });
   });
 
   it("reports the extension as connected in doctor", async () => {

@@ -1342,3 +1342,17 @@ dialog.sheet::backdrop {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- Screenshot permission notice ---------- */
+.capture-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-top: 1px solid rgba(127, 127, 127, 0.18);
+  background: rgba(127, 127, 127, 0.08);
+  font-size: 12px;
+}
+.capture-copy { margin: 0; line-height: 1.4; opacity: 0.85; }
+.capture-notice[hidden] { display: none; }

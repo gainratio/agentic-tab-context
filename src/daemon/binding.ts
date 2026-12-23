@@ -4,6 +4,7 @@
  */
 import { AtcError } from "../contracts/errors.js";
 import type { OkResponse } from "../contracts/protocol.js";
+import type { AuditTrail } from "./audit.js";
 import type { BrowserDriver, BrowserName, BrowserSession, LiveTab, TabContext } from "../contracts/types.js";
 import type { ExtensionBridge } from "../drivers/extension/bridge.js";
 import { type Params, optionalBoolean, optionalBrowser, optionalString, parseBindOptions } from "./params.js";
@@ -24,6 +25,7 @@ export interface BinderDeps {
   macosDriver?: BrowserDriver;
   /** Test/backward escape hatch; normal extension use requires a user share. */
   env?: NodeJS.ProcessEnv;
+  audit?: AuditTrail;
 }
 
 export class TabBinder {
@@ -45,7 +47,9 @@ export class TabBinder {
     const chosen = selectTabToBind(await this.discover(), options);
     assertNotSensitive(chosen);
     assertSharedOrManaged(this.deps, chosen);
-    const bound = await this.bindSerialized(chosen, options.use ?? true, true);
+    // Binding a tab never changes the active target by itself; `--use` is explicit.
+    const bound = await this.bindSerialized(chosen, options.use === true, false, options.workspace);
+    this.record("bind", chosen, bound, "bound");
     if (options.keepAlive === true && typeof bound.context === "string") {
       await this.deps.onKeepAlive?.(bound.context, bound.reused === true);
       return { ...bound, keepAlive: true };
@@ -63,7 +67,24 @@ export class TabBinder {
     if (chosen === undefined) {
       throw new AtcError("TARGET_NOT_FOUND", "that extension tab is no longer open", { tabId });
     }
-    return this.bindSerialized(chosen, false, false);
+    const bound = await this.bindSerialized(chosen, false, false);
+    this.record("share", chosen, bound, "shared");
+    return bound;
+  }
+
+  /** Record identifiers only: never the URL, title, or page content. */
+  private record(event: "bind" | "share", tab: LiveTab, bound: OkResponse, outcome: string): void {
+    const context = typeof bound.context === "string" ? bound.context : undefined;
+    const host = hostOf(tab.url);
+    this.deps.audit?.record({
+      workspaceId: this.deps.registry.get(context ?? "")?.workspaceId ?? "default",
+      event,
+      ...(context === undefined ? {} : { context }),
+      method: event,
+      source: tab.source,
+      ...(host === undefined ? {} : { host }),
+      outcome,
+    });
   }
 
   async discover(): Promise<LiveTab[]> {
@@ -77,30 +98,33 @@ export class TabBinder {
     return this.bound(existing.id, chosen, true);
   }
 
-  private bindSerialized(tab: LiveTab, makeCurrent: boolean, adoptIfNoCurrent: boolean): Promise<OkResponse> {
+  private bindSerialized(tab: LiveTab, makeCurrent: boolean, adoptIfNoCurrent: boolean, workspace?: string): Promise<OkResponse> {
     const previous = this.pendingBindings.get(tab.tabId) ?? Promise.resolve();
-    const result = previous.then(() => this.bindSelected(tab, makeCurrent, adoptIfNoCurrent));
+    const result = previous.then(() => this.bindSelected(tab, makeCurrent, adoptIfNoCurrent, workspace));
     const tail = result.then(() => undefined, () => undefined);
     this.pendingBindings.set(tab.tabId, tail);
     void tail.then(() => { if (this.pendingBindings.get(tab.tabId) === tail) this.pendingBindings.delete(tab.tabId); });
     return result;
   }
 
-  private bindSelected(tab: LiveTab, makeCurrent: boolean, adoptIfNoCurrent: boolean): Promise<OkResponse> {
+  private bindSelected(tab: LiveTab, makeCurrent: boolean, adoptIfNoCurrent: boolean, workspace?: string): Promise<OkResponse> {
     const { registry } = this.deps;
     const existing = registry.findOpenByTabId(tab.tabId) ?? (tab.context === undefined ? undefined : registry.get(tab.context));
     return existing?.status === "open"
       ? Promise.resolve(this.reuse(existing, tab, makeCurrent))
-      : this.bindNew(tab, makeCurrent, adoptIfNoCurrent);
+      : this.bindNew(tab, makeCurrent, adoptIfNoCurrent, workspace);
   }
 
-  private async bindNew(chosen: LiveTab, makeCurrent: boolean, adoptIfNoCurrent: boolean): Promise<OkResponse> {
+  private async bindNew(chosen: LiveTab, makeCurrent: boolean, adoptIfNoCurrent: boolean, workspace?: string): Promise<OkResponse> {
     const driver = this.driverForTab(chosen);
     if (driver.bindTab === undefined) throw new AtcError("UNSUPPORTED_ACTION", `${chosen.source} tabs cannot be bound`);
     const session = await driver.bindTab(chosen.tabId);
     const { registry } = this.deps;
     const ctx = registry.create(
-      { browser: chosen.browser, profile: "live", source: chosen.source, tabId: chosen.tabId, createdAt: this.deps.now().toISOString() },
+      {
+        browser: chosen.browser, profile: "live", source: chosen.source, tabId: chosen.tabId,
+        createdAt: this.deps.now().toISOString(), ...(workspace === undefined ? {} : { workspaceId: workspace }),
+      },
       session,
     );
     this.deps.attach(ctx.id, driver, session);

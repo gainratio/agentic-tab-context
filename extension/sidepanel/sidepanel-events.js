@@ -128,6 +128,7 @@ ATCUI.bindFooterEvents = function bindFooterEvents() {
   ATCUI.els.inlineShare.addEventListener("click", ATCUI.onInlineShare);
   ATCUI.els.shareConfirm.addEventListener("click", () => void ATCUI.confirmShareSelected());
   ATCUI.els.sensitiveConfirm.addEventListener("click", () => void ATCUI.confirmSensitiveShare());
+  ATCUI.els.captureEnable.addEventListener("click", () => void ATCUI.enableCaptureAccess());
 };
 
 ATCUI.onInlineShare = function onInlineShare() {

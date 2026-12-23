@@ -34,8 +34,10 @@ async function collectManagedTabs(deps: TabCollectorDeps): Promise<LiveTab[]> {
 export async function extensionTabToOpen(driver: BrowserDriver | undefined): Promise<LiveTab> {
   if (driver === undefined) throw new AtcError("UNSUPPORTED_BROWSER", "browser extension support is unavailable");
   const tabs = (await driver.listTabs?.()) ?? [];
-  const chosen = tabs.find((tab) => tab.active) ?? tabs[0];
-  if (chosen === undefined) throw new AtcError("TARGET_NOT_FOUND", "no browser extension is connected; run `atc doctor` for setup steps");
+  const chosen = tabs.find((tab) => tab.active);
+  if (chosen === undefined) {
+    throw new AtcError("TARGET_NOT_FOUND", "no active tab is available in the browser extension; select a tab, then run `atc bind --tab <id>`");
+  }
   return chosen;
 }
 

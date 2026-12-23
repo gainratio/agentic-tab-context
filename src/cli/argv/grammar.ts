@@ -50,6 +50,7 @@ export const FLAG_KINDS = {
   each: "boolean",
   redact: "boolean",
   "no-redact": "boolean",
+  "allow-outside": "boolean",
 } as const satisfies Record<string, FlagKind>;
 
 export type FlagName = keyof typeof FLAG_KINDS;

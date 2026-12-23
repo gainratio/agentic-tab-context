@@ -12,7 +12,7 @@
     <button type="button" id="save" onclick="document.getElementById('status').textContent='Saved: '+document.getElementById('name').value; console.log('saved', document.getElementById('name').value)">Save</button>
   </form>
   <section aria-label="Duplicates">
-    <button type="button">Delete</button>
+    <button type="button" id="delete-one" onclick="document.body.dataset.deleted='1'">Delete</button>
     <button type="button">Delete</button>
     <button type="button" style="display:none">Hidden Only</button>
   </section>

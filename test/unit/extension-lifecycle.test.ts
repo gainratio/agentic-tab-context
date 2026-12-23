@@ -40,6 +40,7 @@ function workerHarness() {
   vm.runInContext(source("sw/page.js"), context);
   vm.runInContext(source("sw/keepalive.js"), context);
   vm.runInContext(source("sw/permissions.js"), context);
+  vm.runInContext(source("sw/tab-events.js"), context);
   vm.runInContext(`globalThis.runCommand = async (message) => {
     await setWatched(message.tabId, true);
     await runPageOp(message.tabId, {op:"watch"});
@@ -47,7 +48,7 @@ function workerHarness() {
   if (existsSync(join(import.meta.dirname, "../../extension/sw/lifecycle.js"))) vm.runInContext(source("sw/lifecycle.js"), context);
   vm.runInContext(`${source("service-worker.js")}\nglobalThis.reinject = reinjectWatch;`, context);
   return { message: (message: Record<string, unknown>) => handler(message), data, capturing, results,
-    fire: (name: string) => listeners.get(name)?.(),
+    fire: (name: string, ...args: unknown[]) => listeners.get(name)?.(...args),
     pushes: () => pushes,
     reinject: context.reinject as (id: number, change: { status: string }) => Promise<void>,
     blockUnwatch: (gate: Promise<void>) => { unwatchGate = gate; } };
@@ -136,10 +137,12 @@ describe("extension capture after connection loss", () => {
 describe("extension tab lifecycle events", () => {
   it("refreshes tabs after create, remove, move, and replace", async () => {
     const h = workerHarness();
-    for (const name of ["onCreated", "onRemoved", "onMoved", "onReplaced"]) {
+    for (const name of ["onCreated", "onRemoved", "onMoved"]) {
       h.fire(name);
       await Promise.resolve();
     }
+    h.fire("onReplaced", 20, 10);
+    await Promise.resolve();
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(h.pushes()).toBeGreaterThanOrEqual(1);
   });

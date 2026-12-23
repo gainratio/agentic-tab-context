@@ -7,9 +7,9 @@ import { mkdir, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { AtcError } from "../../contracts/errors.js";
 import type { ExtensionAction } from "../../contracts/extension.js";
-import type { ActionResult, BrowserDriver, BrowserSession, ConsoleEntry, LiveTab, NetworkEntry, OpenOptions, PageState, ScreenshotResult, Target } from "../../contracts/types.js";
-import { type ActAction, type PageOp, actOp, toActionResult, toEntries, toPageState, uploadOp } from "../page-agent.js";
-import { observedAction } from "../action-observe.js";
+import type { ActionRisk, ActionRiskRequest, ActionResult, BrowserDriver, BrowserSession, ConsoleEntry, LiveTab, NetworkEntry, OpenOptions, PageState, ScreenshotResult, Target } from "../../contracts/types.js";
+import { type ActAction, type PageOp, actOp, toActionRisk, toActionResult, toEntries, toPageState, uploadOp } from "../page-agent.js";
+import { observeExtensionAction } from "./observe.js";
 import { type ExtensionBridge, parseExtensionTabId } from "./bridge.js";
 
 interface ExtSession {
@@ -28,9 +28,9 @@ export class ExtensionDriver implements BrowserDriver {
 
   open(_options: OpenOptions): Promise<BrowserSession> {
     const tabs = this.bridge.listTabs();
-    const active = tabs.find((t) => t.active) ?? tabs[0];
+    const active = tabs.find((t) => t.active);
     if (active === undefined) {
-      return Promise.reject(new AtcError("TARGET_NOT_FOUND", "no browser extension is connected; run `atc doctor` for setup steps"));
+      return Promise.reject(new AtcError("TARGET_NOT_FOUND", "no active tab is available in the browser extension; select a tab, then run `atc bind --tab <id>`"));
     }
     return this.bindTab(active.tabId);
   }
@@ -131,6 +131,11 @@ export class ExtensionDriver implements BrowserDriver {
     return this.observed(session, async () => toActionResult(await this.page(session, uploadOp(target, path))));
   }
 
+  async actionRisk(session: BrowserSession, request: ActionRiskRequest): Promise<ActionRisk> {
+    const op: PageOp = { op: "risk", ...request };
+    return toActionRisk(await this.page(session, op));
+  }
+
   async setKeepAlive(session: BrowserSession, enabled: boolean): Promise<void> {
     await this.send(session, "keepalive", { enabled });
   }
@@ -157,12 +162,7 @@ export class ExtensionDriver implements BrowserDriver {
   }
 
   private observed(session: BrowserSession, run: () => Promise<ActionResult>): Promise<ActionResult> {
-    const state = this.sessions.get(session.sessionId);
-    return observedAction(
-      run,
-      () => (state === undefined ? undefined : this.bridge.listTabs().find((tab) => tab.tabId === state.tabId)),
-      () => this.location(session).catch(() => null),
-    );
+    return observeExtensionAction(run, (op) => this.page(session, op), () => this.location(session));
   }
 
   private page(session: BrowserSession, op: PageOp): Promise<unknown> {

@@ -8,6 +8,8 @@ import { AtcError } from "../contracts/errors.js";
 export const DEFAULT_SCREENSHOT_TTL_MS = 24 * 60 * 60 * 1000;
 /** Default: inspect/snapshot output is capped at 100,000 characters. */
 export const DEFAULT_INSPECT_MAX_CHARS = 100_000;
+/** Default: a destructive-action confirmation is valid for two minutes. */
+export const DEFAULT_CONFIRMATION_TTL_MS = 2 * 60 * 1000;
 
 function nonNegativeInteger(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
   const raw = env[name]?.trim();
@@ -47,4 +49,13 @@ export function resolveInspectMaxChars(env: NodeJS.ProcessEnv = process.env, ove
     return override;
   }
   return nonNegativeInteger(env, "ATC_INSPECT_MAX_CHARS", DEFAULT_INSPECT_MAX_CHARS);
+}
+
+/** Destructive-action confirmation TTL. `0` means confirmations expire immediately. */
+export function resolveConfirmationTtlMs(env: NodeJS.ProcessEnv = process.env, override?: number): number {
+  if (override !== undefined) {
+    if (!Number.isSafeInteger(override) || override < 0) throw new AtcError("INVALID_ARGUMENT", "confirmation TTL must be a non-negative safe integer");
+    return override;
+  }
+  return nonNegativeInteger(env, "ATC_CONFIRM_TTL_MS", DEFAULT_CONFIRMATION_TTL_MS);
 }
