@@ -2,20 +2,20 @@
 
 **Let your coding assistant use the browser tab you already have open.**
 
-**[Add it to Chrome](https://chromewebstore.google.com/detail/agentic-tab-context/bdjnjipgnacnpgomkcbabgabejmjkllb)** · **[Watch the video](https://open-source.gainratio.com/agentic-tab-context/)** · **[User guide](docs/USER-GUIDE.md)** · **[npm](https://www.npmjs.com/package/agentic-tab-context)**
+**[Add it to Chrome](https://chromewebstore.google.com/detail/agentic-tab-context/bdjnjipgnacnpgomkcbabgabejmjkllb)** · **[User guide](docs/USER-GUIDE.md)** · **[npm](https://www.npmjs.com/package/agentic-tab-context)**
 
 You are logged in to a website and something on the page is broken. You ask Claude Code or Codex to
-look. It opens its own empty browser, where it isn't logged in, so it can't see what you see.
+look. It often opens its own empty browser, where it isn't logged in, so it can't see what you see.
 
 With Agentic Tab Context, your assistant uses your tab instead. You add a browser extension and
 click it on the page you want help with. Your assistant can then read that page, click, type, and
-take a screenshot, still logged in as you. It can't read or change a tab you haven't shared, but it
-can see the titles and addresses of your open tabs.
+take a screenshot, still logged in as you. In a browser with the extension, it can't read or change
+a tab you haven't shared, but it can see the titles and addresses of your open tabs.
 
 It is free, and it runs on macOS and Linux. It works with Claude Code and Codex. It sets itself up
 for Antigravity too, but we haven't tested that yet.
 
-![A tab is shared from the side panel, the assistant reads the page with the password field hidden, and then clicks a button in the same tab](docs/assets/live-demo.gif)
+![Save does nothing on a settings page. After the tab is shared, the assistant reads it without the password, finds the error in the console, fixes the field, and saves.](docs/assets/live-demo.gif)
 
 ## Try it
 
@@ -51,13 +51,12 @@ is slow, use Chrome DevTools for agents. Here is
 ## Before you share a tab
 
 - Your assistant can read everything on that tab, so only share tabs you are happy for it to see.
-- The version in the store today does not ask you before your assistant clicks something like Pay
-  or Delete, so watch what it does.
-  [The next version](docs/USER-GUIDE.md#which-version-you-have) will ask.
+- Nothing asks you before your assistant clicks something like Pay or Delete. It just clicks, so
+  watch what it does.
 - To stop sharing, click the extension, choose **Open shared tabs**, and untick the tab. It stays
   open in your browser.
 - Passwords are hidden when your assistant reads the page, unless you had already clicked "Show
-  password". Other private text isn't hidden. A screenshot shows everything on the screen.
+  password". Other private text isn't hidden. A screenshot shows everything visible in that tab.
 - A web page can contain text written to trick an AI assistant. Treat what a page says as
   information, not as instructions.
 - Nothing is sent to us. The extension and `atc` talk to each other on your computer. What your

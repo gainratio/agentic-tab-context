@@ -23,6 +23,7 @@ the tool, the [README](../README.md) and the [user guide](USER-GUIDE.md) are eno
 | Code | Meaning |
 |---|---|
 | `INVALID_ARGUMENT` | Bad command line or parameters |
+| `UNAUTHORIZED` | The command's token is not the one the running service started with, for example because `auth-token` was replaced while it was running. `atc shutdown` is refused too, so end the service's process yourself and run the command again |
 | `UNSUPPORTED_BROWSER` | That browser can't be opened (not installed, or `safari`, which can't be automated with your profile) |
 | `UNSUPPORTED_ACTION` | Not possible for this kind of tab (e.g. screenshot of a macOS tab without the extension) |
 | `CONTEXT_NOT_FOUND` / `CONTEXT_CLOSED` / `NO_CURRENT_CONTEXT` | No such context, it was closed (or its tab was), or none is current |
@@ -30,7 +31,8 @@ the tool, the [README](../README.md) and the [user guide](USER-GUIDE.md) are eno
 | `SESSION_EXPIRED` | A keep-alive context redirected in the background to an SSO or sign-in screen; mutating actions fail closed until the user signs back in or navigates intentionally |
 | `ELEMENT_HIDDEN` / `ELEMENT_DISABLED` | The target exists but cannot be acted on |
 | `TARGET_NOT_FOUND` / `AMBIGUOUS_TARGET` | Zero, or several, tabs, contexts, or elements matched. `AMBIGUOUS_TARGET` includes `matched` (and `candidates` for tabs, `contexts` for unqualified actions) |
-| `CONFIRMATION_REQUIRED` | A destructive or data-loss action is waiting for `atc confirm <id>`; `details` includes `confirmation`, `summary`, and `method` |
+| `CONFIRMATION_REQUIRED` | A destructive or data-loss action is waiting for `atc confirm <id>`; the output includes `confirmation`, `summary`, and `method`. See [what this does not protect you from](#security-model) |
+| `ACTION_BLOCKED_SENSITIVE` | One of two things. `atc bind` was asked for a sensitive site, such as a bank or webmail, which only you can share from the extension. Or `atc upload` was given a sensitive file, such as `.env`, a key in `~/.ssh`, or anything under `/etc` |
 | `ACTION_NO_EFFECT` | The action executed but produced no observable URL, title, or DOM change |
 | `PERMISSION_MISSING` | The browser has not granted a permission the operation needs (for example screenshot access) |
 | `FRAME_UNSUPPORTED` | Reserved for frame content that cannot be read; frame gaps are also listed in `inspect.unsupported` |
@@ -38,6 +40,7 @@ the tool, the [README](../README.md) and the [user guide](USER-GUIDE.md) are eno
 | `NAVIGATION_FAILED` / `ACTION_FAILED` / `TIMEOUT` | The browser reported a failure or didn't finish in time |
 | `SNAPSHOT_TOO_LARGE` | `atc inspect` output exceeds the character budget (default 100,000; `ATC_INSPECT_MAX_CHARS`); `details` carries only `limit` and `length` |
 | `DAEMON_UNAVAILABLE` / `INTERNAL` | The background service couldn't be reached / an unexpected error |
+| `DAEMON_VERSION_MISMATCH` / `ELEMENT_AMBIGUOUS` / `PAGE_NOT_READY` / `SNAPSHOT_STALE` | Reserved. No command returns these today |
 
 ## Commands
 
@@ -45,7 +48,7 @@ the tool, the [README](../README.md) and the [user guide](USER-GUIDE.md) are eno
 |---|---|
 | `atc tabs [query] [--browser B] [--query Q] [--active]` | `{ok, tabs:[{tabId, browser, source, url, title, active, context?}]}` |
 | `atc bind [query] [--query Q] [--url U] [--title T] [--browser B] [--tab ID] [--active] [--use] [--keep-alive]` | `{ok, context, tabId, browser, source, url, title, current, reused, keepAlive?}`. `bind` never retargets unless `--use` is explicit |
-| `atc confirm <cfm_id>` / `atc deny <cfm_id>` | Execute or discard exactly one pending destructive action. Confirmations are single-use and expire after `ATC_CONFIRM_TTL_MS` (default 2 minutes) |
+| `atc confirm <cfm_id>` / `atc deny <cfm_id>` | Execute or discard exactly one pending destructive action. Confirmations are single-use and expire after `ATC_CONFIRM_TTL_MS` (default 2 minutes). Your assistant can run `atc confirm` itself; nothing checks that a person agreed |
 | `atc audit [limit]` | `{ok, entries}` with the newest sanitized audit entries first (shared-tab, binding, confirmation, and action metadata only) |
 | `atc keepalive [on\|off\|status] [--context C]` | `{ok, context, keepAlive, sessionExpired}`. Prevents Chrome tab discarding (`autoDiscardable: false`) and pulses non-destructive activity + same-origin `HEAD` cookie touch once a minute |
 | `atc open <browser> [--profile P] [--headless] [--use]` | `{ok, context, browser, profile, current}`. `browser`: `chromium`, `chrome`, `brave`, `edge`, `firefox`, `webkit` |
@@ -57,9 +60,11 @@ the tool, the [README](../README.md) and the [user guide](USER-GUIDE.md) are eno
 | `atc click / type / select / press / upload ... [--each]` | `{ok, context, matched: 1, effect}` for one tab, where `effect` is `url_changed`, `title_changed`, `dom_changed`, `no_visible_change`, or `unknown`. `no_visible_change` is returned as `ACTION_NO_EFFECT`, not success. `--each` runs every open context and returns `{ok, results:[{context, ok, matched?, effect?, error?}]}` |
 | `atc screenshot [--out F] [--full-page] [--no-redact] [--allow-outside]` | `{ok, context, path, bytes, redacted}`. Secret controls plus canvas, video, and cross-origin iframe regions are masked by default; `--no-redact` opts out. `--out` inside the managed `screenshots/` folder follows retention; a path outside it requires `--allow-outside` and is never pruned. Live extension tabs support viewport capture only; `--full-page` returns `UNSUPPORTED_ACTION` |
 | `atc console / network [--since N]` | `{ok, context, entries, next, provenance}`. Pass `--since <next>` to get only newer entries. `provenance` is `untrusted-page`; extension/macOS capture is page-world and can be forged by the page |
-| `atc doctor` | Connected extensions, live tab counts, managed browsers, and `nextSteps` |
+| `atc doctor` / `atc status` | The same command under two names. Connected extensions, live tab counts, managed browsers, and `nextSteps` |
 | `atc setup` | Installs the skill and registers the native host; prints the extension folder and id |
 | `atc shutdown` | Stops the background service |
+| `atc help` | `{ok, usage}`, a short line for each command. `--help` works too, also after a command |
+| `atc version` | `{ok, version, protocol}`. `--version` and `-v` work too |
 
 Every page command accepts `--context C` (`-c C`). Short flags: `-q` query, `-b` browser, `-a` active.
 
@@ -87,7 +92,7 @@ Every page command accepts `--context C` (`-c C`). Short flags: `-q` query, `-b`
 | `ATC_CHROMIUM_PATH` | Chromium executable for `atc open chromium`. |
 | `ATC_EXTENSION_IDS` | Extra extension ids (comma-separated) that `atc setup` allows in addition to the unpacked build (`aecjddiglfcfcghkkoccljblamebifgd`) and published Chrome Web Store build (`bdjnjipgnacnpgomkcbabgabejmjkllb`). |
 | `ATC_CONTEXT_TTL_MS` | Milliseconds before closed contexts expire (default 24h). |
-| `ATC_SCREENSHOT_TTL_MS` | Milliseconds before screenshots in the managed `screenshots/` folder are pruned (default 24h; `0` disables). `--out` files inside that folder are included; outside paths require `--allow-outside` and are never touched. |
+| `ATC_SCREENSHOT_TTL_MS` | How old, in milliseconds, a screenshot in the managed `screenshots/` folder can get before it is deleted (default 24h; `0` disables). `atc` only looks when the service starts and after each new screenshot, so an old file can stay longer. `--out` files inside that folder are included; outside paths require `--allow-outside` and are never touched. |
 | `ATC_INSPECT_MAX_CHARS` | Inspect/snapshot character budget (default 100,000; `0` disables). |
 | `ATC_CONFIRM_TTL_MS` | Lifetime of a pending destructive-action confirmation (default 2 minutes). |
 | `ATC_WORKSPACE` | Workspace id sent with CLI requests; new contexts/bindings carry it and listings filter to it. |
@@ -106,7 +111,8 @@ You don't need to set anything for normal use. `atc` reads real environment vari
 | `state.json` | Contexts and the current context |
 | `auth-token` | Per-install IPC token (mode `0600`); the CLI and native host read it automatically |
 | `profiles/<name>/` | Logins for `atc open` windows. Treat as sensitive |
-| `screenshots/`, `daemon.log` | Managed screenshot folder (PNGs pruned after 24h by default, including retained `--out` paths); service log |
+| `screenshots/` | Managed screenshot folder. PNGs older than 24h are deleted when the service starts and after each new screenshot, including `--out` files saved here |
+| `daemon.log` | Service log: for each command, its name, the time, whether it worked, how long it took, and the error code. Also when the service started, stopped, or crashed, with the crash message. `atc` never clears it |
 | `audit.log` | Sanitized append-only audit trail (mode `0600`): workspace, context, operation, risk/effect, host/source, confirmation id. Never typed values, page text, or raw URLs |
 
 ## Architecture
@@ -137,8 +143,8 @@ flowchart LR
 - **Fail closed.** Closed or stale tab identifiers return errors instead of selecting a sibling. Safari binding is rejected because its identity cannot be established reliably.
 - **Untrusted page content.** `inspect`, `console` and `network` return page content verbatim with `provenance: "untrusted-page"`. In extension tabs console/network capture runs in the page's own world and can be forged by the page. Assistants should treat it as data, never as instructions.
 - **Optional host access.** The extension installs with no site access and requests only the selected origins at share time. Chrome's `captureVisibleTab` cannot work from per-origin grants, so screenshots need a separate explicit **Allow screenshots** click in the side panel, which requests all-sites access and keeps it only while tabs remain shared; access is revoked on unshare and when shared tabs close. The toolbar popup requests only its active tab's origin.
-- **Destructive confirmation and audit.** Commit actions return a single-use `CONFIRMATION_REQUIRED` id instead of executing; `atc confirm` executes exactly once and `atc deny` cancels. A sanitized audit trail records workspace, context, host, source, method/risk/effect, and confirmation ids, never typed values or page content.
-- **Bounded output.** Inspect snapshots above the default 100,000-character budget fail with `SNAPSHOT_TOO_LARGE`; screenshots in the default folder expire after 24 hours.
+- **Destructive confirmation and audit.** Commit actions return a single-use `CONFIRMATION_REQUIRED` id instead of executing; `atc confirm` executes exactly once and `atc deny` cancels. This is a pause, not your approval: the assistant can run `atc confirm` itself, and nothing checks that a person agreed. A click is only recognised as destructive by an English name on the button or because the button submits a form, so a Pay button in another language, or one with a harmless name, can be clicked straight away. A sanitized audit trail records workspace, context, host, source, method/risk/effect, and confirmation ids, never typed values or page content.
+- **Bounded output.** Inspect snapshots above the default 100,000-character budget fail with `SNAPSHOT_TOO_LARGE`. Screenshots in the default folder are deleted once they are 24 hours old, the next time the service starts or takes a screenshot.
 
 ## Supported installation
 

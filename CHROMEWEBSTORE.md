@@ -33,7 +33,7 @@ What it does
 - Share one or more open tabs from the toolbar popup or the Shared Tabs side panel
 - Optional per-tab Keep alive toggle prevents Chrome background tab discarding and idle session timeouts on shared tabs without reloading forms
 - Lets your assistant read the page, click buttons, fill in forms, and choose options in shared tabs
-- Prompts before sharing sensitive sites (such as banking, email, or cloud consoles) and lets you stop sharing at any time without closing the tab
+- Asks you to confirm before you share a sensitive site (such as banking, email, or a cloud console) from the side panel, and lets you stop sharing at any time without closing the tab
 - Takes viewport screenshots (password/one-time-code/card controls are masked by default) and reports console errors and failed requests from shared tabs
 
 How to use it

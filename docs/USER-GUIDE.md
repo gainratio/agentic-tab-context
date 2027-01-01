@@ -21,9 +21,10 @@ You never have to start `atc` yourself; the extension starts it.
 
 1. **Open your website** in Chrome and log in as usual.
 2. **Share the tab.** Click the extension and choose **Let my assistant use this tab**. To share
-   several tabs, use the **Shared Tabs** side panel. Banking, email, health, and similar sites stay
-   locked until you confirm each one. To stop sharing, click the extension, choose **Open shared
-   tabs**, and untick the tab. It stays open in your browser.
+   several tabs, use the **Shared Tabs** side panel. In the side panel, banking, email, health, and
+   similar sites stay locked until you confirm each one. The popup doesn't ask: one click shares the
+   page you are on. To stop sharing, click the extension, choose **Open shared tabs**, and untick the
+   tab. It stays open in your browser.
 3. **Stay logged in, if you need to.** Turn on **Keep this tab signed in** to avoid being logged
    out while you are idle. It asks the website for the page again once a minute, in the background,
    so the site thinks you are still active. It also stops Chrome from putting the tab to sleep. It
@@ -32,7 +33,7 @@ You never have to start `atc` yourself; the extension starts it.
 4. **Ask your assistant about the page.** If you have shared more than one tab, say which one you
    mean.
 
-<img src="images/extension-popup.png" width="320" alt="Actual Agentic Tab Context popup showing Connected to atc, the Example app settings tab, the Let my assistant use this tab button, and successful connection feedback.">
+<img src="images/extension-popup.png" width="320" alt="The extension's popup. It says Connected to atc and shows the tab Garden Shop settings. Below are the buttons Let my assistant use this tab and Open shared tabs, the Keep this tab signed in box, and the message: Bound. Your assistant can now use this tab.">
 
 *The extension's popup, shown with a demo page. You pick the page here; the conversation stays in your coding assistant.*
 
@@ -48,6 +49,8 @@ Things you can ask:
 - **Your assistant can read everything on a tab you share.** Only share tabs you are happy for it to
   see. It can also see the titles and addresses of your other open tabs, so you can tell it which one
   you mean.
+- **Nothing asks you before a risky click.** If your assistant decides to click something like Pay or
+  Delete, it just clicks. Watch what it does, and tell it beforehand what it must not touch.
 - **Nothing is exposed to the network.** `atc` does not open a network port. The extension and `atc`
   talk through the browser's own channel for local programs, and only your user account can reach
   `atc`. The website you are on still makes its normal requests.
@@ -70,15 +73,14 @@ The Chrome Web Store and npm have **0.5.1** (checked 1 January 2027). The code i
 | | 0.5.1 (store and npm) | 0.5.2 (from source) |
 |---|---|---|
 | Access the extension asks Chrome for | All websites, when you install it | No websites at install. It asks for a site when you share a tab from it, and gives that up when you stop sharing |
-| Clicking things like Delete, Pay, Send, or Submit, uploading a file, or typing into a password or card field | Happens straight away | Waits until you approve it. The assistant shows you what it is about to do, then runs `atc confirm <id>` or `atc deny <id>`. A request expires after two minutes |
 | Screenshots | Show the tab as it is. Add `--redact` to cover password, one-time-code, and card fields | Cover those fields, plus canvas, video, and frames from other sites. `--no-redact` turns that off. You must click **Allow screenshots** in the side panel first, because Chrome only allows this with access to all sites |
-| Screenshot files | Kept until you delete them | Deleted after 24 hours, unless you saved them somewhere else |
-| More than one shared tab | Commands go to the tab you last shared from the extension's popup, or last picked with `atc use`. Sharing one in the side panel doesn't change that | Each command must name its tab with `--context`, or it is refused |
-| Record of what the assistant did | None | `atc audit` lists it, without page text or typed values |
+| Screenshot files | Kept until you delete them | Once a file is 24 hours old, it is deleted the next time `atc` starts or takes a screenshot. Files you saved somewhere else are kept |
+| More than one shared tab | Commands go to the tab you last shared from the extension's popup, or the one your assistant last picked with `atc bind` or `atc use`. Sharing one in the side panel doesn't change that | Each command must name its tab with `--context`, or it is refused |
+| Record of what the assistant did | No list. The log file `~/.atc/daemon.log` keeps the name and time of each command | `atc audit` lists it, without page text or typed values. The log file is still kept |
 
 ## Connect your assistant
 
-`atc setup` adds a skill file for each assistant. Run your assistant on the same computer as the browser. If you need to add or refresh the files, run `atc setup` again; it replaces these:
+`atc setup` adds a skill file for each assistant. You don't need an MCP server. Run your assistant on the same computer as the browser. If you need to add or refresh the files, run `atc setup` again; it replaces these:
 
 | Assistant | Skill file installed for your user account |
 |---|---|
@@ -168,7 +170,6 @@ Your assistant runs these for you. Every command prints one line of JSON. The on
 | `atc press Enter` | Press a key on the focused element (Enter, Escape, Tab, Space, arrows, Home/End, PageUp/Down, Backspace, Delete) |
 | `atc upload --label "Resume" ./resume.pdf` | Attach a file from your computer (about 750 KB at most on a shared tab) |
 | `atc screenshot` | Save a picture of the visible part of the tab |
-| `atc confirm <id>` / `atc deny <id>` | Approve or cancel an action that is waiting (0.5.2) |
 | `atc audit [limit]` | Show what the assistant did, newest first (0.5.2) |
 | `atc console` / `atc network` | Show console messages / network requests |
 | `atc goto <url>` / `back` / `reload` | Move around |
@@ -196,6 +197,8 @@ The full reference (every flag, the output format, error codes) is in [the comma
 
 You can install them next to this one. They don't share tabs with each other, so check that each tool is on the page you mean. We have not tested them together.
 
+Claude Code can also use your signed-in Chrome through [its own Chrome extension](https://code.claude.com/docs/en/chrome). That one opens new tabs for its work, and it needs a Claude plan such as Pro or Max.
+
 ## Troubleshooting
 
 | You see | Do this |
@@ -205,7 +208,7 @@ You can install them next to this one. They don't share tabs with each other, so
 | `atc: command not found` | See [Verify the whole connection](#verify-the-whole-connection) |
 | `TAB_NOT_SHARED` | Share the tab from the extension first |
 | "blocks page access from other apps" | Install the extension, or turn on the Apple Events setting above |
-| `AMBIGUOUS_TARGET` | Several things matched. For tabs, run `atc tabs`, then `atc bind --tab <id>`. For something on the page, add `--nth`. It counts from 0, so `--nth 1` is the second match |
+| `AMBIGUOUS_TARGET` | Several things matched. For tabs, run `atc tabs`, then `atc bind --tab <id>`. On 0.5.2, also add `--context` to each command, with the name `atc bindings` shows. For something on the page, add `--nth`. It counts from 0, so `--nth 1` is the second match |
 | Safari binding is unsupported | Safari can only list tabs. Use Chrome |
 | A reload is required after an update | Reload the page, then share it again |
 
