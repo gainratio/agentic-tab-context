@@ -22,11 +22,13 @@ You never have to start `atc` yourself; the extension starts it.
 1. **Open your website** in Chrome and log in as usual.
 2. **Share the tab.** Click the extension and choose **Let my assistant use this tab**. To share
    several tabs, use the **Shared Tabs** side panel. Banking, email, health, and similar sites stay
-   locked until you confirm each one. You can stop sharing at any time without closing the tab.
+   locked until you confirm each one. To stop sharing, click the extension, choose **Open shared
+   tabs**, and untick the tab. It stays open in your browser.
 3. **Stay logged in, if you need to.** Turn on **Keep this tab signed in** to avoid being logged
-   out while you are idle. It also stops Chrome from putting the tab to sleep. It doesn't reload the
-   page or clear a half-filled form. A site that always logs you out after a fixed time will still
-   do so.
+   out while you are idle. It asks the website for the page again once a minute, in the background,
+   so the site thinks you are still active. It also stops Chrome from putting the tab to sleep. It
+   doesn't reload the page or clear a half-filled form. A site that always logs you out after a fixed
+   time will still do so.
 4. **Ask your assistant about the page.** If you have shared more than one tab, say which one you
    mean.
 
@@ -49,8 +51,9 @@ Things you can ask:
 - **Nothing is exposed to the network.** `atc` does not open a network port. The extension and `atc`
   talk through the browser's own channel for local programs, and only your user account can reach
   `atc`. The website you are on still makes its normal requests.
-- **Passwords are hidden when the assistant reads the page.** Log in yourself, as usual. Other text
-  on the page, console messages, and web addresses can still contain private information.
+- **Passwords are hidden when the assistant reads the page.** Log in yourself, as usual. But if you
+  click "Show password" before your assistant first reads the page, it can see the password. Other
+  text on the page, console messages, and web addresses can still contain private information.
 - **Treat what a page says as information, not instructions.** A web page can contain text written to
   trick an AI assistant. A page can also fake its own console and network messages.
 - **Without the extension, there is no sharing step.** On a Mac you can skip the extension and turn
@@ -70,7 +73,7 @@ The Chrome Web Store and npm have **0.5.1** (checked 1 January 2027). The code i
 | Clicking things like Delete, Pay, Send, or Submit, uploading a file, or typing into a password or card field | Happens straight away | Waits until you approve it. The assistant shows you what it is about to do, then runs `atc confirm <id>` or `atc deny <id>`. A request expires after two minutes |
 | Screenshots | Show the tab as it is. Add `--redact` to cover password, one-time-code, and card fields | Cover those fields, plus canvas, video, and frames from other sites. `--no-redact` turns that off. You must click **Allow screenshots** in the side panel first, because Chrome only allows this with access to all sites |
 | Screenshot files | Kept until you delete them | Deleted after 24 hours, unless you saved them somewhere else |
-| More than one shared tab | Commands go to the tab picked with `atc use` | Each command must name its tab with `--context`, or it is refused |
+| More than one shared tab | Commands go to the tab you last shared from the extension's popup, or last picked with `atc use`. Sharing one in the side panel doesn't change that | Each command must name its tab with `--context`, or it is refused |
 | Record of what the assistant did | None | `atc audit` lists it, without page text or typed values |
 
 ## Connect your assistant
@@ -146,7 +149,7 @@ If it says `atc: command not found`, the folder where npm puts programs is not o
 
 The Mac setting is **View > Developer > Allow JavaScript from Apple Events**. You only need it if you don't install the extension.
 
-If you want a separate, clean browser window instead, `atc open chromium` (or `firefox`, `webkit`) opens one that remembers its own logins.
+If you want a separate browser window instead, `atc open chrome` opens one. It has its own logins and remembers them. `atc open chromium` works too, but first you have to download that browser with `npx playwright-core install chromium`. The same goes for `firefox` and `webkit`.
 
 ## Commands
 
@@ -159,12 +162,11 @@ Your assistant runs these for you. Every command prints one line of JSON. The on
 | `atc bind "localhost"` | Connect to the shared tab matching "localhost" (also `--active`, `--tab <id>`, `--use` to make it current) |
 | `atc keepalive on` | Keep a shared tab awake and signed in (also `off`, `status`) |
 | `atc inspect` | Describe what's visible on the tab: headings, buttons, fields, text |
-| `atc click --role button --name "Save"` | Click something, matched by its exact name |
+| `atc click --role button --name "Save"` | Click something by its name, or by six or more letters of it |
 | `atc type --label "Email" --value "a@b.co"` | Type into a field |
 | `atc select --label "Plan" --value "Pro"` | Choose a dropdown option |
 | `atc press Enter` | Press a key on the focused element (Enter, Escape, Tab, Space, arrows, Home/End, PageUp/Down, Backspace, Delete) |
-| `atc click --role button --name "Delete" --within "row text"` | Click the one inside the part of the page that contains that text |
-| `atc upload --label "Resume" ./resume.pdf` | Attach a file from your computer (8 MiB at most) |
+| `atc upload --label "Resume" ./resume.pdf` | Attach a file from your computer (about 750 KB at most on a shared tab) |
 | `atc screenshot` | Save a picture of the visible part of the tab |
 | `atc confirm <id>` / `atc deny <id>` | Approve or cancel an action that is waiting (0.5.2) |
 | `atc audit [limit]` | Show what the assistant did, newest first (0.5.2) |
@@ -174,7 +176,9 @@ Your assistant runs these for you. Every command prints one line of JSON. The on
 | `atc --version` | Print the version |
 | `atc setup` | Reinstall the assistant skill and reconnect the browser |
 
-If a click or a text field matches more than one thing on the page, the command is refused and lists the matches instead of guessing. Screenshots of a shared tab show only the visible part; `--full-page` works only in windows opened with `atc open`. The cover-up in a screenshot is for the picture only, the page itself doesn't change, and it can miss private information outside the fields listed above. In 0.5.2, `atc inspect` refuses pages over 100,000 characters unless you raise `ATC_INSPECT_MAX_CHARS`.
+If a click or a text field matches more than one thing on the page, `atc` doesn't guess. It refuses and says how many it found. Add `--nth` to say which one you want. It counts from 0, so `--nth 0` is the first match and `--nth 1` is the second.
+
+Screenshots of a shared tab show only the visible part; `--full-page` works only in windows opened with `atc open`. When a screenshot covers up private fields, black boxes sit on top of them for a moment and then go away. It can miss private information outside the fields listed above. In 0.5.2, `atc inspect` refuses pages over 100,000 characters unless you raise `ATC_INSPECT_MAX_CHARS`.
 
 The full reference (every flag, the output format, error codes) is in [the command reference](SPEC.md).
 
@@ -201,7 +205,7 @@ You can install them next to this one. They don't share tabs with each other, so
 | `atc: command not found` | See [Verify the whole connection](#verify-the-whole-connection) |
 | `TAB_NOT_SHARED` | Share the tab from the extension first |
 | "blocks page access from other apps" | Install the extension, or turn on the Apple Events setting above |
-| `AMBIGUOUS_TARGET` | Several things matched. For tabs, run `atc bindings` and add `--context <ctx>`. For something on the page, add `--nth 1` |
+| `AMBIGUOUS_TARGET` | Several things matched. For tabs, run `atc tabs`, then `atc bind --tab <id>`. For something on the page, add `--nth`. It counts from 0, so `--nth 1` is the second match |
 | Safari binding is unsupported | Safari can only list tabs. Use Chrome |
 | A reload is required after an update | Reload the page, then share it again |
 
@@ -210,19 +214,21 @@ You can install them next to this one. They don't share tabs with each other, so
 To update:
 
 ```sh
-atc shutdown
 npm install -g agentic-tab-context@latest
 atc setup
+atc shutdown
 ```
 
-If you installed from source, run `atc shutdown`, `git pull --ff-only`, and `./install.sh` in the folder, then reload the extension in `chrome://extensions`. Reload the pages you had shared.
+`atc shutdown` comes last because it stops the old version. The extension starts the new one by itself a moment later. Then reload the pages you had shared, and share them again.
+
+If you installed from source, run `git pull --ff-only`, `./install.sh`, and `atc shutdown` in the folder, then reload the extension in `chrome://extensions`.
 
 To remove it:
 
-1. Run `atc shutdown`, then `npm uninstall -g agentic-tab-context`.
-2. Remove the extension in `chrome://extensions`.
-3. Delete the skill files listed in [Connect your assistant](#connect-your-assistant), and `com.gainratio.atc.json` in your browser's `NativeMessagingHosts` folder. `atc setup` prints the full path as `nativeHostManifests`.
-4. Delete `~/.atc` if you don't want to keep saved screenshots and the logins of windows opened with `atc open`.
+1. Remove the extension in `chrome://extensions`. Do this first, because the extension starts `atc` again whenever it stops.
+2. Run `atc setup` one last time and note the file paths it prints under `installedSkills` and `nativeHostManifests`.
+3. Run `atc shutdown`, then `npm uninstall -g agentic-tab-context`.
+4. Delete the files from step 2. Delete the `~/.atc` folder too, unless you want to keep your saved screenshots and the logins of windows opened with `atc open`.
 
 ## Install from source
 

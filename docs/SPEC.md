@@ -47,7 +47,7 @@ the tool, the [README](../README.md) and the [user guide](USER-GUIDE.md) are eno
 | `atc bind [query] [--query Q] [--url U] [--title T] [--browser B] [--tab ID] [--active] [--use] [--keep-alive]` | `{ok, context, tabId, browser, source, url, title, current, reused, keepAlive?}`. `bind` never retargets unless `--use` is explicit |
 | `atc confirm <cfm_id>` / `atc deny <cfm_id>` | Execute or discard exactly one pending destructive action. Confirmations are single-use and expire after `ATC_CONFIRM_TTL_MS` (default 2 minutes) |
 | `atc audit [limit]` | `{ok, entries}` with the newest sanitized audit entries first (shared-tab, binding, confirmation, and action metadata only) |
-| `atc keepalive [on\|off\|status] [--context C]` | `{ok, context, keepAlive, sessionExpired}`. Prevents Chrome tab discarding (`autoDiscardable: false`) and pulses non-destructive activity + same-origin `HEAD` cookie touch every 2 minutes |
+| `atc keepalive [on\|off\|status] [--context C]` | `{ok, context, keepAlive, sessionExpired}`. Prevents Chrome tab discarding (`autoDiscardable: false`) and pulses non-destructive activity + same-origin `HEAD` cookie touch once a minute |
 | `atc open <browser> [--profile P] [--headless] [--use]` | `{ok, context, browser, profile, current}`. `browser`: `chromium`, `chrome`, `brave`, `edge`, `firefox`, `webkit` |
 | `atc bindings [--query Q] [--browser B]` | `{ok, current, bindings:[{context, workspaceId, tabId, browser, source, url, title, current, keepAlive?, sessionExpired?}]}`. Read-only list of every open context, including non-current ones; filters match title, URL, or hostname. With `ATC_WORKSPACE`, only that workspace is listed |
 | `atc list` / `atc current` / `atc use <ctx>` | Contexts / the current context / switch current |
@@ -69,7 +69,7 @@ Every page command accepts `--context C` (`-c C`). Short flags: `-q` query, `-b`
 - `bind` picks the only match. Otherwise it picks a unique exact URL/title match, then the unique active tab (the focused window's selected tab). Otherwise it fails with `AMBIGUOUS_TARGET` and the candidates.
 - An unqualified page command succeeds only when exactly one open context is in scope (all contexts, or the workspace selected with `ATC_WORKSPACE`). With two or more, it fails with `AMBIGUOUS_TARGET`; `--each` is the explicit multi-context escape hatch.
 - `bind` leaves the current context untouched unless `--use` is passed. `open` still adopts the first managed context when none is current.
-- `click`, `type` and `select` need exactly one locator: `--role R [--name N]`, `--label L`, `--text T`, `--placeholder P`, `--testid ID` or `--selector CSS`. Add `--nth N` (0-based) to choose among several. Matching is exact and counts only visible elements.
+- `click`, `type` and `select` need exactly one locator: `--role R [--name N]`, `--label L`, `--text T`, `--placeholder P`, `--testid ID` or `--selector CSS`. Add `--nth N` (0-based) to choose among several. Only visible elements count. Matching is exact, except that when no name matches exactly, `--name` also accepts six or more letters or digits of the name in a row.
 
 ### `inspect` output
 

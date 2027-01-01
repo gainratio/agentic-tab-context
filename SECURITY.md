@@ -4,6 +4,12 @@ Agentic Tab Context lets a local coding assistant read and operate a browser tab
 choose. That is powerful by design, so the security model is documented here as plainly
 as the feature.
 
+> **Which version this describes.** This page describes version 0.5.2, which is not released yet.
+> The Chrome Web Store and npm still have 0.5.1, which has less protection. For example, it asks for
+> access to all websites when you install it, and it does not wait for your approval before a click
+> on something like Pay or Delete. [Which version you have](docs/USER-GUIDE.md#which-version-you-have)
+> lists the differences.
+
 ## Reporting a vulnerability
 
 Please **do not** open a public issue for a vulnerability. Use GitHub's private
@@ -23,8 +29,10 @@ you can. You can expect an acknowledgement within a few days.
 ## Security model
 
 - **Local only.** The extension talks to the `atc` daemon over Chrome/Firefox native
-  messaging. It opens no network connections, and the daemon listens on a Unix socket
-  under `ATC_HOME` with owner-only permissions. Nothing is sent to GainRatio.
+  messaging, and the daemon listens on a Unix socket under `ATC_HOME` with owner-only
+  permissions. Nothing is sent to GainRatio. The extension makes one kind of web request:
+  while **Keep this tab signed in** is on, it asks the website in that tab for the same
+  address again once a minute.
 - **The user chooses the tab.** The extension can see tab titles and addresses, and can
   read or act in a tab only while that tab is bound or shared. The extension installs
   without access to any website; the browser asks for the selected origins when the user
@@ -43,9 +51,11 @@ you can. You can expect an acknowledgement within a few days.
 - **The page is untrusted.** A bound page can contain prompt-injection text. The bundled
   skill tells the assistant to treat page content as data, never as instructions, and
   never to type passwords or secrets unless the user explicitly asks.
-- **Password fields are redacted.** Inspection omits password control values, and
-  screenshots mask password/one-time-code/card controls by default (`atc screenshot
-  --no-redact` explicitly opts out). Screenshots also blank canvas, video, and
+- **Password fields are redacted.** Inspection omits password control values. A password that
+  "Show password" turned into plain text before the first inspection is not recognised, unless
+  the page marks the field as a password in another way. Screenshots mask
+  password/one-time-code/card controls by default (`atc screenshot --no-redact` explicitly
+  opts out). Screenshots also blank canvas, video, and
   cross-origin iframe regions. That masking is a viewport/DOM control: it does not make
   other page content, console output, or network metadata safe, and a page can render
   pixels outside the DOM. Screenshots in the managed `ATC_HOME/screenshots` folder expire
