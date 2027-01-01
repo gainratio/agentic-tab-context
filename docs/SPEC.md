@@ -1,6 +1,9 @@
 # atc reference
 
-This is the full contract. For an introduction, see the [README](../README.md).
+This page lists every `atc` command, setting, file, and error code, and explains how the parts fit
+together. It describes version 0.5.2, which is not released yet; the
+[user guide](USER-GUIDE.md#which-version-you-have) lists how 0.5.1 differs. If you just want to use
+the tool, the [README](../README.md) and the [user guide](USER-GUIDE.md) are enough.
 
 ## Concepts
 
@@ -91,7 +94,7 @@ Every page command accepts `--context C` (`-c C`). Short flags: `-q` query, `-b`
 | `ATC_ALLOW_AGENT_BIND` | Test/CI escape hatch (`1`): lets the agent path bind an unshared extension tab. Keep `0` in normal use. |
 | `ATC_ALLOW_SENSITIVE_UPLOAD` | Test/CI escape hatch (`1`): allows uploads from sensitive credential/system paths. Keep `0` in normal use. |
 
-`atc` reads real environment variables only; it does not load `.env` files automatically. See [`.env.example`](../.env.example) and export values into the daemon's environment.
+You don't need to set anything for normal use. `atc` reads real environment variables only; it does not load `.env` files automatically. [`.env.example`](../.env.example) lists the supported variables. Copy it and export the values into the environment that starts the daemon, for example `set -a; . ./.env; set +a`. The native-host launcher pins `ATC_HOME` when `atc setup` runs, so run `atc setup` again if you change it. Secrets and IPC tokens are never configured through environment variables.
 
 ## Files under `ATC_HOME`
 
@@ -121,6 +124,7 @@ flowchart LR
   MAC -->|"osascript + page-agent.js"| AGENT
 ```
 
+- The first `atc` command, or a click on the extension, starts the service: a small background program on your computer. It remembers which tabs you shared, so separate `atc` commands keep working on the same tab. The extension reaches it through Chrome Native Messaging, under the name `com.gainratio.atc`.
 - `extension/page-agent.js` and its helpers provide the shared in-page logic. In the extension, inspect and actions run in an isolated world. Console and network capture run in the page's own world so they can see its calls; every captured entry is type-checked, length-bounded, and URL-scheme-checked before it reaches the daemon, and the result is always marked `provenance: "untrusted-page"`. Unwatch restores capture hooks and clears the page buffers; pending captures from an earlier watch cannot populate a later watch.
 - Destructive confirmation is evaluated against the live page before execution: the driver reports whether a click hits a destructive name or form submit, whether a key press would submit, whether a typed field is password/OTP/payment, whether an upload targets a file input, or whether navigation would abandon unsaved form fields. The daemon then holds the exact request under a single-use id and the audit trail records the confirmation.
 - The unpacked extension has a fixed key (`aecjddiglfcfcghkkoccljblamebifgd`) and the Chrome Web Store release has a fixed store id (`bdjnjipgnacnpgomkcbabgabejmjkllb`). `atc setup` writes a native host manifest that allows those official ids (plus any validated `ATC_EXTENSION_IDS`), for each installed Chrome, Chromium, Brave, Edge and Firefox profile.
