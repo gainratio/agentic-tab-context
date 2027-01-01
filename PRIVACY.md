@@ -4,6 +4,8 @@ _Last updated: 2026-10-22_
 
 Agentic Tab Context ("the extension") connects your browser to the `atc` program running on your own computer, so your coding assistant can work in a tab you choose.
 
+> **Which version this describes.** This page describes version 0.5.2, which is not released yet. Version 0.5.1, the one in the Chrome Web Store and on npm today, is different in three ways: it asks for access to all websites when you install it, it keeps saved screenshots until you delete them, and it does not write an `audit.log`.
+
 ## What the extension accesses
 
 - **Your open tabs' titles and addresses**, so `atc` can show them and you can pick one.
