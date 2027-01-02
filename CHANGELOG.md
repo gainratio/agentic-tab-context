@@ -16,6 +16,7 @@ These stop working when you update:
 - **`atc confirm` and `atc deny`.** They were only in builds from source. The assistant could answer its own question with them.
 - **Saved logins in a hidden window.** `atc open --headless` now starts empty. Add `--profile <name>` to use saved logins.
 - **`atc bind "text"` when the text fits several tabs.** It used to take the one in front. Now it lists them and does nothing.
+- **Selectors that aren't CSS.** In windows that `atc` opens, `--selector` also took `text=…` and XPath, which the help never said. Use `--text`, `--role` or CSS.
 
 ### Security
 
@@ -23,6 +24,7 @@ These stop working when you update:
 - **The extension keeps the list of shared tabs itself** and checks every request against it. It used to do whatever `atc` sent.
 - **The popup asks again before it shares a sensitive site**, such as a bank or your email, as the side panel already did. A shared tab locks again when it goes to one.
 - **Passwords and one-time codes stay hidden while "Show password" is on**, if the page calls the field a password or a code. In screenshots they stay covered even with `--no-redact`.
+- **A hidden password can't be guessed with a selector.** Many pages keep a typed password in their own code, where `--selector 'input[value^="a"]'` could spell it out letter by letter. On such a page, `atc` now refuses a selector that asks for a `value`.
 - **A newer `atc` replaces an older one that is still running.** A security fix used to have no effect until you stopped the old one yourself. `atc shutdown` now stays shut until the next command.
 
 ### Added
@@ -55,6 +57,7 @@ These stop working when you update:
 - **`--within` works.** `atc click --role button --name Delete --within "Red shirt"` deleted the Blue shirt, because the background program dropped the row on the way to the page. Now it clicks only in the row, card or titled section that shows the text, and does nothing if there is none or more than one.
 - **Nothing you send is dropped without a word.** A parameter that some part of the tool doesn't know is refused. `--each` with `--context` used to act in every tab and is refused now. `atc bind <text> --query <text>` used to ignore one of the two and is refused as well. `atc list`, `use` and `current` now follow `ATC_WORKSPACE`.
 - **You can upload files of up to 8 MiB to a shared tab.** From about 750 KB on, an upload used to end all sharing. A message that is too big now fails alone.
+- `atc type` refuses what doesn't take text. In a shared tab it used to rename buttons and change lists.
 - The side panel said that only shared tabs are visible. It now says that your assistant can see the title and address of every open tab.
 - Popup "Let my assistant use this tab" now routes its pin request through the auto-connecting daemon client with a bounded timeout (#43).
 - Refreshed `playwright-core` and `@types/node` within their declared ranges.

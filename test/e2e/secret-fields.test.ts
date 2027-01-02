@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { type Browser, type Page, chromium } from "playwright-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { pageExpression } from "../../src/drivers/page-agent.js";
+import { actOp, pageExpression } from "../../src/drivers/page-agent.js";
 import { resolveExecutable } from "../../src/drivers/playwright/executables.js";
 import type { Atc } from "../helpers/cli.js";
 import type { World } from "../helpers/extension-world.js";
@@ -92,6 +92,12 @@ describe("a field that shows its text", () => {
     expect(JSON.parse(await page.evaluate(pageExpression({ op: "inspect" })))).toMatchObject({ aria: '- textbox "" [redacted]' });
   });
 
+  it("isn't there, so a selector may ask for a value", async () => {
+    await page.setContent('<input type="radio" value="small"><input type="radio" value="large"><input type="password">');
+    const large = actOp("click", { kind: "selector", selector: '[value="large"]' });
+    expect(JSON.parse(await page.evaluate(pageExpression(large)))).toMatchObject({ ok: true, control: { role: "radio" } });
+  });
+
   it("leaves the button that shows a password readable", async () => {
     expect(await read('<label><input type="checkbox"> Show password</label><button>Show password</button>')).toBe('- checkbox "Show password"\n- button "Show password"');
   });
@@ -146,6 +152,18 @@ describe("a sign-in page that shows its password", () => {
       expect(aria).toContain('- textbox "Email": "ada@example.test"');
       expect(aria).toContain('- textbox "Password" [redacted]');
       expect(aria).not.toMatch(SECRETS);
+    });
+
+    it.each([
+      ["its value", (start: string) => `[value^="${start}"]`],
+      ["its value, written in another way", (start: string) => `[\\76 alue^="${start}"]`],
+      ["the page around it", (start: string) => `body:has([value^="${start}"])`],
+      ["something that isn't CSS", (start: string) => `//input[@*[starts-with(., "${start}")]]`],
+      ["something else behind some CSS", (start: string) => `body >> xpath=//input[@*[starts-with(., "${start}")]]`],
+    ])("doesn't give a secret away, letter by letter, to a selector that asks for %s", async (_what, asking) => {
+      const [right, wrong] = [await atc("click", "--selector", asking("dotted-p")), await atc("click", "--selector", asking("x"))];
+      expect(right.json.ok).toBe(false);
+      expect(right.json.error).toBe(wrong.json.error);
     });
 
     it("has all of its secrets covered in a screenshot, and everything that atc can't look into", async () => {

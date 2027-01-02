@@ -30,7 +30,7 @@ export async function withApproval(command, run) {
   assertNotHeld(command);
   const first = await run();
   if (!first?.question) return first;
-  assertNotHeld(command);
+  assertNotHeld(command); // Another command may have got its question in first.
   held.add(command.tabId);
   try {
     return await onlyAfterYes(command, first.question, run);

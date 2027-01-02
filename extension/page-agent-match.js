@@ -8,6 +8,8 @@ globalThis.__atcMatch = {
     return Object.keys(fields).find((field) => !known.includes(field));
   },
   candidates(agent, target) {
+    const refusal = globalThis.__atcSecrets.refusal(agent, target);
+    if (refusal) return refusal;
     const matches = this.byKind(agent, target, agent.elements());
     return target.within === undefined ? { matches } : globalThis.__atcRows.inside(agent, matches, target.within);
   },

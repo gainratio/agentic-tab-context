@@ -12,7 +12,7 @@ import type { AuditTrail } from "./audit.js";
 import { type KeepAliveTracker, assertSessionAlive, keepAliveCommand } from "./keepalive.js";
 import { assertSnapshotFits, resolveInspectMaxChars, resolveScreenshotTtlMs } from "./limits.js";
 import { redactEntries } from "./log-shape.js";
-import { type Params, optionalBoolean, optionalNonNegativeInteger, optionalString, requireString, requireTarget } from "./params.js";
+import { type Params, optionalBoolean, optionalNonNegativeInteger, optionalString, requireKey, requireString, requireTarget } from "./params.js";
 import { redactText, redactUrl, redactValue } from "./redaction.js";
 import type { ContextRegistry } from "./registry.js";
 import { fileTimestamp } from "./responses.js";
@@ -83,7 +83,7 @@ export class PageCommands {
       type: (p) => this.onTarget(p, "type", (target) => (d, s) => d.type(s, target, requireString(p, "value"))),
       select: (p) => this.onTarget(p, "select", (target) => (d, s) => d.select(s, target, requireString(p, "value"))),
       upload: (p) => this.onTarget(p, "upload", (target) => (d, s) => d.upload(s, target, assertSafeUploadPath(requireString(p, "file"), this.deps.env))),
-      press: (p) => this.act(p, "press", (d, s) => d.press(s, requireString(p, "key"))),
+      press: (p) => this.act(p, "press", (d, s) => d.press(s, requireKey(p))),
     };
   }
 

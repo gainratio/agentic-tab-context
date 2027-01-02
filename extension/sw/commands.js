@@ -7,6 +7,7 @@ import { send } from "./native.js";
 import { captureTab } from "./capture.js";
 import { setTabKeepAlive } from "./keepalive.js";
 import { isErrorPage, runPageOp } from "./page.js";
+import { Refusal } from "./refusal.js";
 import { assertShared, stopSharing } from "./shared.js";
 
 /** A handler that needs the person's yes returns `{ question }`; `allowed` is the id of the one they said yes to. */
@@ -48,7 +49,7 @@ async function perform({ action, tabId, payload = {} }, allowed) {
 
 function describeError(error) {
   const message = error instanceof Error ? error.message : String(error);
-  if (error.code !== undefined) return { error: error.code, message };
+  if (error instanceof Refusal) return { error: error.code, message };
   if (/No tab with id/i.test(message)) return { error: "CONTEXT_CLOSED", message: "the bound tab was closed" };
   if (/Timed out/i.test(message)) return { error: "TIMEOUT", message };
   if (/Cannot access|cannot be scripted|chrome:\/\//i.test(message)) return { error: "UNSUPPORTED_ACTION", message };

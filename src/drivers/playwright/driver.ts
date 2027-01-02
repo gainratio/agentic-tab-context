@@ -20,12 +20,12 @@ import type {
 } from "../../contracts/types.js";
 import type { DriverOptions } from "../index.js";
 import { pageExpression, toPageState } from "../page-agent.js";
-import { type Step, personAllows, plainKey, riskRule } from "./approval.js";
+import { type Step, personAllows, riskRule } from "./approval.js";
 import { observePlaywrightAction } from "./observe.js";
 import { describeTarget } from "../target.js";
 import type { ManagedBrowser } from "./executables.js";
 import { ACTION_TIMEOUT_MS, type FailureContext, NAVIGATION_TIMEOUT_MS, guard, navFailure, navigation, selectOption, toAtcError } from "./helpers.js";
-import { controlView, findTarget } from "./locate.js";
+import { controlView, findClicked, findTarget } from "./locate.js";
 import { claimProfile, releaseProfile } from "./locks.js";
 import { validateSinceSeq } from "./logs.js";
 import { ManagedTabs } from "./managed-tabs.js";
@@ -102,7 +102,7 @@ export class PlaywrightDriver implements BrowserDriver {
   }
 
   click(session: BrowserSession, target: Target): Promise<ActionResult> {
-    return this.act(session, target, { op: "act", action: "click" }, { action: "click", code: "ACTION_FAILED" }, (element) => element.click({ timeout: ACTION_TIMEOUT_MS }));
+    return this.act(session, target, { op: "act", action: "click" }, { action: "click", code: "ACTION_FAILED" }, (element) => element.click({ timeout: ACTION_TIMEOUT_MS }), findClicked);
   }
 
   type(session: BrowserSession, target: Target, value: string): Promise<ActionResult> {
@@ -118,7 +118,7 @@ export class PlaywrightDriver implements BrowserDriver {
   press(session: BrowserSession, key: string): Promise<ActionResult> {
     const state = this.live(session);
     return observePlaywrightAction(state.page, () => guard(state, { action: "press", code: "ACTION_FAILED" }, async () => {
-      const approval = await personAllows(state, state.page, { op: "press", key: plainKey(key) });
+      const approval = await personAllows(state, state.page, { op: "press", key });
       await state.page.keyboard.press(key);
       return { matched: 1, ...approval };
     }));
@@ -185,12 +185,12 @@ export class PlaywrightDriver implements BrowserDriver {
     });
   }
 
-  private async act(session: BrowserSession, target: Target, step: Step, failure: FailureContext, perform: (element: ElementHandle<Element>) => Promise<unknown>): Promise<ActionResult> {
+  private async act(session: BrowserSession, target: Target, step: Step, failure: FailureContext, perform: (element: ElementHandle<Element>) => Promise<unknown>, find = findTarget): Promise<ActionResult> {
     const state = this.live(session);
     const scoped: FailureContext = { ...failure, action: `${failure.action} ${describeTarget(target)}` };
     return observePlaywrightAction(state.page, () => guard(state, scoped, async () => {
-      const element = await findTarget(state.page, target);
-      const control = await controlView(state.page, element);
+      const element = await find(state.page, target);
+      const control = await controlView(element);
       const approval = await personAllows(state, element, step);
       await perform(element); // The very element the person was asked about, also if the page has changed since.
       return { matched: 1, control, ...approval };

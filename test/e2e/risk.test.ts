@@ -124,6 +124,30 @@ describe("a harmless click goes ahead", () => {
 });
 
 describe("typing and keys", () => {
+  const value = (): Promise<string> => page.locator("#it").evaluate((el) => (el as HTMLInputElement).value);
+
+  it.each([
+    ["a button", '<input id="it" type="submit" value="Delete">', "Show more"],
+    ["a list, which has its own command", '<select id="it"><option>Keep</option><option>Delete</option></select>', "Delete"],
+    ["a tick box", '<input id="it" type="checkbox" value="terms">', "other"],
+  ])("typing into %s is refused and changes nothing", async (_what, html, typed) => {
+    await show(html);
+    const before = await value();
+    expect(await run(actOp("type", marked, typed))).toMatchObject({ ok: false, error: "ACTION_FAILED" });
+    expect(await value()).toBe(before);
+  });
+
+  it.each([
+    ["text", '<textarea id="it"></textarea>', "two\nlines"],
+    ["a date", '<input id="it" type="date">', "2027-01-31"],
+    ["a slider", '<input id="it" type="range">', "70"],
+    ["a color", '<input id="it" type="color">', "#aabbcc"],
+  ])("typing sets %s", async (_what, html, typed) => {
+    await show(html);
+    expect(await run(actOp("type", marked, typed))).toMatchObject({ ok: true });
+    expect(await value()).toBe(typed);
+  });
+
   it("typing waits only in a field for a password, code or card", async () => {
     await show(`<form><input id="name">${PASSWORD}${CARD}<input autocomplete="one-time-code"></form>`);
     expect(await run(actOp("type", { kind: "selector", selector: "#name" }, "Ada"))).toMatchObject({ ok: true });

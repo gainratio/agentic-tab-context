@@ -67,6 +67,20 @@ globalThis.__atcRisk = {
     const control = el.closest(`${this.BUTTONS},${this.OTHER_CONTROLS}`) ?? el;
     return control.tagName === "LABEL" && control.control ? control.control : control;
   },
+  /** In a window that atc opened, the browser clicks in the middle of an element. This is the control that is there, or else the element. */
+  hit(el) {
+    const { left, right, top, bottom } = el.getClientRects()[0];
+    const middle = (from, to, end) => (Math.max(from, 0) + Math.min(to, end)) / 2;
+    const path = [...__atcRows.up(this.onTop(middle(left, right, innerWidth), middle(top, bottom, innerHeight)))];
+    const control = path.slice(0, Math.max(path.indexOf(el), 0)).find((node) => node.matches(`${this.BUTTONS},${this.OTHER_CONTROLS}`));
+    return control ? this.hit(control) : el;
+  },
+  /** What is on top at a point, also inside a shadow root. */
+  onTop(x, y, root = document) {
+    const el = root.elementFromPoint(x, y);
+    const inside = el?.shadowRoot && el !== root.host ? this.onTop(x, y, el.shadowRoot) : null;
+    return inside ?? el;
+  },
   takesText(el) {
     if (el.isContentEditable || el.tagName === "TEXTAREA") return true;
     return el.tagName === "INPUT" && !/^(?:button|submit|reset|image|checkbox|radio|file|range|color)$/.test(el.type);

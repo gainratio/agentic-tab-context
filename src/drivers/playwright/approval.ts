@@ -86,10 +86,3 @@ async function answerInTime(page: Page, open: () => Promise<boolean>): Promise<{
     page.off("dialog", leaveToPerson);
   }
 }
-
-/** Different names and combinations of one key, as page-agent-risk.js knows it: Control+Enter works a button like Enter. */
-const SAME_KEY: Readonly<Record<string, string>> = { NumpadEnter: "Enter", "\n": "Enter", "\r": "Enter", Space: " " };
-export function plainKey(key: string): string {
-  const last = key.split("+").at(-1) ?? key;
-  return SAME_KEY[last] ?? last;
-}

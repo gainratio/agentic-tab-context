@@ -126,6 +126,29 @@ describe("a visible window", () => {
     expect(await done()).toBe("Show sizes;");
   });
 
+  const DELETE = `<button style="width:100%;height:100%" onclick="document.title = 'done'"><b>Delete</b></button>`;
+  it.each([
+    ["a button", DELETE],
+    ["a button inside a component", `<shirt-tools><template shadowrootmode="open">${DELETE}</template></shirt-tools>`],
+  ])("asks about what a click really hits, in the middle of whatever was named: %s", async (_what, html) => {
+    await page.route("**/card", (route) => route.fulfill({
+      contentType: "text/html",
+      body: `<title>Card</title><div id="card" style="position:relative;height:200px">
+        <p>A lot of harmless words that say nothing about what happens</p><div style="position:absolute;inset:70px 40%">${html}</div></div>`,
+    }));
+    await page.goto(`${fixtures.baseUrl}/card`);
+    const card: Target = { kind: "selector", selector: "#card" };
+    const clicking = driver.click(session, card);
+    expect(await person.asked()).toContain("“Delete”");
+    await Promise.all([expect(clicking).rejects.toMatchObject(NOT_APPROVED), person.answer(false)]);
+    expect(await page.title()).toBe("Card");
+
+    const again = driver.click(session, card);
+    await person.answer(true);
+    expect(await again).toMatchObject({ approved: true, control: { role: "button", name: "Delete" } });
+    expect(await page.title()).toBe("done");
+  });
+
   it("can't be answered by a key that atc presses, or by the page", async () => {
     const other = await context.newPage();
     await other.goto(`${fixtures.baseUrl}/pricing.html`);
@@ -136,7 +159,7 @@ describe("a visible window", () => {
     const clicking = driver.click(session, button("Pay"));
     await person.asked();
     await driver.press(elsewhere, "Enter");
-    await driver.press(elsewhere, "Space");
+    await driver.press(elsewhere, " ");
     expect(person.open).toContain("Pay");
     expect(await Promise.race([clicking, new Promise((resolve) => setTimeout(resolve, 300, "still open"))])).toBe("still open");
     await Promise.all([expect(clicking).rejects.toMatchObject(NOT_APPROVED), person.answer(false)]);
@@ -186,7 +209,7 @@ describe("a visible window", () => {
       expect(await page.title()).toBe("Form");
     });
 
-    it.each(["Enter", "Control+Enter", "NumpadEnter", "\n", "Space"])("pressing %j on a risky button", async (key) => {
+    it.each(["Enter", " "])("pressing %j on a risky button", async (key) => {
       await page.setContent('<title>Key</title><button onclick="document.title = \'done\'">Delete</button>');
       await page.locator("button").focus();
       const pressing = driver.press(session, key);

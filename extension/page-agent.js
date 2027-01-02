@@ -148,6 +148,7 @@ globalThis.__atcAgent =
           if (!picked.element) return { ok: false, ...picked };
           const el = picked.element;
           if (this.disabled(el)) return { ok: false, error: "ELEMENT_DISABLED", message: `${op.label} is disabled`, matched: 1 };
+          if (op.action === "type" && !this.takesTyping(el)) return { ok: false, error: "ACTION_FAILED", message: `${op.label} doesn't take text; use atc click, select or upload` };
           const held = globalThis.__atcRisk.hold(this, op, el, allowed);
           if (held) return held;
           const control = this.control(el); // Now, because the action may change the page.
@@ -158,6 +159,10 @@ globalThis.__atcAgent =
         },
         disabled(el) {
           return el.matches(":disabled") || el.getAttribute("aria-disabled") === "true";
+        },
+        /** Anything else would change what it is: a button gets another name, and a list another choice, without a question. */
+        takesTyping(el) {
+          return globalThis.__atcRisk.takesText(el) || /^(?:range|color)$/.test(el.type);
         },
         fill(el, value) {
           el.focus();

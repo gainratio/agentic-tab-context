@@ -76,6 +76,8 @@ Every page command accepts `--context C` (`-c C`). Short flags: `-q` query, `-b`
 - `bind` leaves the current context untouched unless `--use` is passed. `open` still adopts the first managed context when none is current.
 - `click`, `type`, `select` and `upload` need exactly one locator: `--role R [--name N]`, `--label L`, `--text T`, `--placeholder P`, `--testid ID` or `--selector CSS`. Only visible elements count. Two possible matches are refused; add `--within` or `--nth N` (0-based) to choose.
 - Matching is exact, with one exception. In a shared tab, when no control is called exactly what `--name` says, the only control whose name contains it is used, if it has six or more letters or digits (a to z, 0 to 9). Capitals, spaces and other signs don't count then. So `--name "save draft"` can click "Save draft changes"; `control` in the answer says so.
+- On a page whose code holds a password or a code, `--selector` is refused if it contains `value` or a backslash. It could be used to guess the secret, letter by letter.
+- In a window that `atc` opened, a click lands in the middle of the element, like a click with the mouse. If there is a button at that point, then the button is what gets clicked, asked about, and named in `control`.
 - `--within TEXT` looks only in the row, card or titled section that shows this text as whole words. If no row shows it, or several do, nothing is done. `atc` recognises tables, lists, and boxes that repeat. It refuses when it can't make out the rows, for example in a grid whose cells aren't grouped, or in a list of plain boxes with a single entry.
 
 ### Actions that wait for you

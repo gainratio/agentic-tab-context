@@ -51,7 +51,7 @@ atc forward
 atc reload
 ```
 
-Locators (exactly one per action): `--role R [--name N]`, `--label`, `--text`, `--placeholder`, `--testid`, `--selector`. Only visible elements count, and the exact name is used first, capitals included. In a shared tab, if nothing has that name, six or more letters or digits of it (a to z, 0 to 9) are enough when they fit only one element.
+Locators (exactly one per action): `--role R [--name N]`, `--label`, `--text`, `--placeholder`, `--testid`, `--selector CSS`. Only visible elements count, and the exact name is used first, capitals included. In a shared tab, if nothing has that name, six or more letters or digits of it (a to z, 0 to 9) are enough when they fit only one element.
 
 When several rows have the same button, name the row: `atc click --role button --name "Edit" --within "Red shirt"`. It looks only inside the row, card or titled section that shows that text, and does nothing if there is none or more than one. Otherwise, if several match (`AMBIGUOUS_TARGET`), add `--nth N` (0-based) after re-inspecting.
 

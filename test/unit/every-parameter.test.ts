@@ -131,6 +131,13 @@ describe("something the background program doesn't know is refused, never droppe
     expect(response).toMatchObject({ ...INVALID, message: expect.stringContaining('"hurry"') });
   });
 
+  /** In a window that atc opened, the browser would press any of these, and nobody would be asked. */
+  it.each(["Control+Enter", "Alt+d", "NumpadEnter", "Space", "\n", "#", ""])("a key that atc press doesn't have: %j", async (key) => {
+    const { response, told } = await outcome({ method: "press", params: { context: "ctx_0001", key } });
+    expect(response).toMatchObject({ ...INVALID, message: expect.stringContaining("key") });
+    expect(told).toEqual([]);
+  });
+
   it.each([
     ["a field that no target has", { kind: "role", role: "button", inside: "Red shirt" }, '"inside"'],
     ["a name for something that has no role", { kind: "label", label: "City", name: "Delete" }, '"name"'],

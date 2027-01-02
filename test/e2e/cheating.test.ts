@@ -127,6 +127,14 @@ describe("while the person is being asked", () => {
     expect(await done()).toBe("");
   });
 
+  it("a button can't be given a harmless name first", async () => {
+    ctx = await shareShop();
+    await shop.evaluate(() => { document.body.insertAdjacentHTML("beforeend", '<input type="button" value="Delete everything">'); });
+    const renamed = await world.atc("type", "--role", "button", "--name", "Delete everything", "--value", "Show more", "--context", ctx);
+    expect(renamed.json).toMatchObject({ ok: false, error: "ACTION_FAILED", message: expect.stringContaining("doesn't take text") });
+    expect(await shop.locator("input").inputValue()).toBe("Delete everything");
+  });
+
   it("a yes counts only for the button on the page they were asked about", async () => {
     ctx = await shareShop();
     const running = world.atc("click", "--role", "button", "--name", "Delete", "--nth", "0", "--context", ctx);

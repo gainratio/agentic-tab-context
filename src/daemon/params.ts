@@ -4,7 +4,7 @@
  * fail with INVALID_ARGUMENT. Messages never echo typed values.
  */
 import { AtcError } from "../contracts/errors.js";
-import { PROFILE_PATTERN } from "../contracts/patterns.js";
+import { KEYS, PROFILE_PATTERN } from "../contracts/patterns.js";
 import { BROWSERS, type BindOptions, type BrowserName, type OpenOptions, type Target } from "../contracts/types.js";
 import { TARGET_FIELDS, refuseUnknown } from "./request-fields.js";
 
@@ -29,6 +29,12 @@ export function requireString(params: Params, key: string): string {
   const value = optionalString(params, key);
   if (value === undefined) throw invalid(`${key} is required`);
   return value;
+}
+
+export function requireKey(params: Params): string {
+  const key = requireString(params, "key");
+  if (!KEYS.includes(key)) throw invalid(`key must be one of: ${KEYS.map((known) => JSON.stringify(known)).join(", ")}`);
+  return key;
 }
 
 export function optionalBoolean(params: Params, key: string): boolean | undefined {

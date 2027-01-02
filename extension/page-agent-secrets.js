@@ -53,6 +53,11 @@ globalThis.__atcSecrets = {
     if (secret) agent.secrets.add(el);
     return agent.secrets.has(el);
   },
+  /** A selector can ask whether a field's `value` starts with an "a". Where the page keeps a secret in its code, that would spell it out. */
+  refusal(agent, { selector = "" }) {
+    if (!/value|\\/i.test(selector) || !agent.elements().some((el) => el.getAttribute("value") && agent.secret(el))) return undefined;
+    return { error: "INVALID_ARGUMENT", message: 'this page holds a password or a code, and a selector with "value" or a backslash in it could be used to guess it; use --role, --label or another selector' };
+  },
   /** The person sees dots, whatever is in there. */
   dotted(el) {
     return el.type === "password" || (getComputedStyle(el).webkitTextSecurity ?? "none") !== "none";
