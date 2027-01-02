@@ -1,7 +1,7 @@
 /**
  * Sanitized, append-only audit trail for shared-tab, binding, and action
- * operations (S-12/S-13). It intentionally records identifiers and outcomes,
- * never typed values, page text, or raw URLs.
+ * operations (S-12/S-13). It intentionally records identifiers, outcomes and the
+ * target that was asked for, never typed values, what the page shows, or raw URLs.
  */
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";

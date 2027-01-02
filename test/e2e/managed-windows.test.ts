@@ -122,7 +122,7 @@ describe("a visible window", () => {
   });
 
   it("doesn't ask about a harmless click", async () => {
-    expect(await driver.click(session, button("Show sizes"))).toEqual({ matched: 1, effect: "dom_changed" });
+    expect(await driver.click(session, button("Show sizes"))).toEqual({ matched: 1, effect: "dom_changed", control: { role: "button", name: "Show sizes" } });
     expect(await done()).toBe("Show sizes;");
   });
 

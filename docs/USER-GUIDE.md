@@ -169,7 +169,7 @@ If it says `atc: command not found`, the folder where npm puts programs is not o
 | Chrome, Brave, Edge on a Mac **without** the extension | No, it can only list your tabs. Install the extension to share one | Simulated responses only |
 | Safari on a Mac | No, it can only list your tabs. There is no extension for Safari | Simulated responses only, not real Safari |
 
-The box that asks you opens by itself when the browser's window is in front. We have seen that in Chromium; by their documentation, Chrome and Edge do it from version 127 on, and Firefox from version 149 on. Otherwise click the extension's icon; it shows a number.
+The box that asks you opens by itself when the browser's window is in front. We have seen that in Chrome for Testing 159. By their documentation, Chrome and Edge do it from version 127 on, and Firefox from version 149 on. Otherwise click the extension's icon; it shows a number.
 
 If you want a separate browser window instead, `atc open chrome` opens one. It has its own logins and remembers them. There, the browser's own dialog asks you about risky clicks. `atc open chromium` works too, but first you have to download that browser with `npx playwright-core install chromium`. The same goes for `firefox` and `webkit`. We have only tested Chromium.
 

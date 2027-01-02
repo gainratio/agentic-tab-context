@@ -45,9 +45,9 @@ describe("page agent", () => {
   });
 
   it("types, selects and clicks by exact accessible names", async () => {
-    expect(await run(actOp("type", { kind: "label", label: "Product Name" }, "Blue Shirt"))).toEqual({ ok: true, matched: 1 });
-    expect(await run(actOp("select", { kind: "label", label: "Environment" }, "Stage"))).toEqual({ ok: true, matched: 1 });
-    expect(await run(actOp("click", { kind: "role", role: "button", name: "Save" }))).toEqual({ ok: true, matched: 1 });
+    expect(await run(actOp("type", { kind: "label", label: "Product Name" }, "Blue Shirt"))).toMatchObject({ ok: true, matched: 1, control: { role: "textbox", name: "Product Name" } });
+    expect(await run(actOp("select", { kind: "label", label: "Environment" }, "Stage"))).toMatchObject({ ok: true, matched: 1, control: { role: "combobox", name: "Environment" } });
+    expect(await run(actOp("click", { kind: "role", role: "button", name: "Save" }))).toMatchObject({ ok: true, matched: 1, control: { role: "button", name: "Save" } });
     expect((await run({ op: "inspect" })).aria).toContain("Saved: Blue Shirt");
   });
 
