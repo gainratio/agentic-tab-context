@@ -16,6 +16,14 @@ GITLEAKS_IMAGE: Final = (
     "ghcr.io/gitleaks/gitleaks:v8.29.1@sha256:"
     "aa036a2f4bdfe3cc3c55fa4326308efabb4a6be498c883c864fd1d0d5585438a"
 )
+# For this module's own gate: the Python that the module runs on, and uv.
+PYTHON_IMAGE: Final = (
+    "python:3.13.14-slim@sha256:9662417aace5ae7b8e2609cce472b72a8958e134ba372808abe9cc1a0c0125e6"
+)
+UV_IMAGE: Final = (
+    "ghcr.io/astral-sh/uv:0.11.32@sha256:"
+    "df4cae8f3a96d175e2e5f992e597550000edbe78fdc2594d5cd8de1a217f504c"
+)
 ALLOWED_REPOSITORIES: Final = ("gainratio/agentic-tab-context",)
 REPOSITORY_URL: Final = "https://github.com/gainratio/agentic-tab-context.git"
 SHA_LENGTH: Final = 40
@@ -37,6 +45,7 @@ SOURCE_EXCLUDES: Final = [
 ]
 INSTALL_COMMAND: Final = ["npm", "ci", "--ignore-scripts"]
 GATE_COMMAND: Final = ["npm", "run", "gate"]
+MODULE_GATE_COMMAND: Final = ["uv", "run", "--frozen", "--all-extras", "poe", "gate"]
 PLAYWRIGHT_INSTALL: Final = ["npx", "playwright-core", "install", "--with-deps", "chromium"]
 GITLEAKS_SNAPSHOT: Final = [
     "gitleaks",

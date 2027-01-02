@@ -6,8 +6,9 @@ import asyncio
 import inspect
 import json
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
-from typing import cast
+from typing import Self, cast
 
 import dagger
 import pytest
@@ -126,6 +127,20 @@ class RecordingFoundation:
         return cast(dagger.Container, RecordingSync(name, self.events, self.error))
 
 
+class RecordingGraph:
+    """Record every call on a lazy Dagger object, whatever it is."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[object, ...]] = []
+
+    def __getattr__(self, name: str) -> Callable[..., Self]:
+        def record(*arguments: object, **_options: object) -> Self:
+            self.calls.append((name, *arguments))
+            return self
+
+        return record
+
+
 class RecordingDag:
     """Expose only the Foundation client used by the canonical check."""
 
@@ -181,13 +196,15 @@ def test_should_expose_canonical_gate_boundaries() -> None:
     assert available == expected
 
 
-def test_should_pin_node_and_security_images_by_sha256() -> None:
+def test_should_pin_every_image_by_sha256() -> None:
     module = inspect.getmodule(AgenticTabContext)
 
     assert module is not None
     assert "node:24.16.0-bookworm-slim@sha256:" in module.NODE_IMAGE
     assert "@sha256:" in module.ACTIONLINT_IMAGE
     assert "@sha256:" in module.GITLEAKS_IMAGE
+    assert "@sha256:" in module.PYTHON_IMAGE
+    assert "@sha256:" in module.UV_IMAGE
 
 
 def test_should_scan_snapshot_history_and_both_workflow_extensions() -> None:
@@ -249,6 +266,37 @@ def test_should_bind_guard_then_run_products_on_the_bound_source(
 
     assert result == "Agentic Tab Context canonical Dagger gate passed"
     assert events == ["source", "guard", "product"]
+
+
+def test_should_run_the_module_gate_before_the_longer_checks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[str] = []
+    atc = AgenticTabContext.__new__(AgenticTabContext)
+    checks = ("_module_gate", "_quality", "_dependency_audit", "_secret_scan", "_workflow_security")
+    for name in checks:
+        monkeypatch.setattr(atc, name, lambda *_args, label=name: RecordingSync(label, events))
+
+    asyncio.run(atc._run_ci(cast(dagger.Directory, "source"), VALID_SHA, None))
+
+    assert events == list(checks)
+
+
+def test_should_run_these_tests_with_the_bindings_the_engine_generated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    graph = RecordingGraph()
+    monkeypatch.setattr(main_module, "dag", graph)
+
+    AgenticTabContext.__new__(AgenticTabContext)._module_gate(cast(dagger.Directory, "source"))
+
+    assert graph.calls[:3] == [("current_module",), ("source",), ("directory", "sdk")]
+    assert graph.calls[-4:] == [
+        ("with_directory", "/src", "source"),
+        ("with_directory", "/src/.dagger/sdk", graph),
+        ("with_workdir", "/src/.dagger"),
+        ("with_exec", ["uv", "run", "--frozen", "--all-extras", "poe", "gate"]),
+    ]
 
 
 def test_should_stop_before_products_when_foundation_rejects(
