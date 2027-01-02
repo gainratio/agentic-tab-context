@@ -9,22 +9,20 @@ export interface TabCollectorDeps {
   registry: ContextRegistry;
   drivers: ReadonlyMap<BrowserName, BrowserDriver>;
   extensionDriver?: BrowserDriver;
-  macosDriver?: BrowserDriver;
+  macosTabs?: () => Promise<LiveTab[]>;
 }
 
 export async function collectAllTabs(deps: TabCollectorDeps): Promise<LiveTab[]> {
   const extTabs = (await deps.extensionDriver?.listTabs?.().catch(() => [])) ?? [];
   const extBrowsers = new Set(extTabs.map((t) => t.browser));
   const managedTabs = await collectManagedTabs(deps);
-  const macosTabs = ((await deps.macosDriver?.listTabs?.().catch(() => [])) ?? []).filter(
-    (t) => !extBrowsers.has(t.browser),
-  );
+  const macosTabs = ((await deps.macosTabs?.()) ?? []).filter((t) => !extBrowsers.has(t.browser));
   return attachContextIds(deps.registry, [...extTabs, ...managedTabs, ...macosTabs]);
 }
 
 async function collectManagedTabs(deps: TabCollectorDeps): Promise<LiveTab[]> {
   const unique = [...new Set(deps.drivers.values())].filter(
-    (driver) => driver !== deps.extensionDriver && driver !== deps.macosDriver && driver.name !== "extension" && driver.listTabs !== undefined,
+    (driver) => driver !== deps.extensionDriver && driver.name !== "extension" && driver.listTabs !== undefined,
   );
   const listed = (await Promise.all(unique.map((driver) => driver.listTabs?.().catch(() => []) ?? []))).flat();
   return listed.length > 0 ? listed : registryManagedTabs(deps.registry);

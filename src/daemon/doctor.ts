@@ -5,6 +5,7 @@ import type { OkResponse, Paths } from "../contracts/protocol.js";
 import type { LiveTab } from "../contracts/types.js";
 import type { ExtensionBridge } from "../drivers/extension/bridge.js";
 import { detectInstalledBrowsers } from "../drivers/playwright/executables.js";
+import { EXTENSION_PROTOCOL_VERSION } from "../contracts/extension.js";
 import { allowedExtensionIds, EXTENSION_DIR, parseExtensionIds } from "../native/install.js";
 import { DAEMON_PROTOCOL_VERSION } from "../contracts/version.js";
 
@@ -21,13 +22,12 @@ export interface DoctorInput {
 function nextSteps(input: DoctorInput, extensions: readonly { protocol?: number }[]): string[] {
   const steps: string[] = [];
   const extensionConnected = extensions.length > 0;
-  if (extensions.some((extension) => (extension.protocol ?? 1) < 2)) steps.push("Reload the Agentic Tab Context extension: it is older than this atc daemon (protocol mismatch).");
+  if (extensions.some((extension) => (extension.protocol ?? 1) < EXTENSION_PROTOCOL_VERSION)) steps.push("Update the Agentic Tab Context extension: it is older than this atc, so atc can read shared tabs but not act in them.");
   if (!extensionConnected) {
     steps.push(`Install the browser extension: run \`atc setup\`, then load ${EXTENSION_DIR} via chrome://extensions > Developer mode > Load unpacked.`);
   }
   if ((input.platform ?? process.platform) === "darwin") {
-    if (!extensionConnected) steps.push("Without the extension, Chrome, Brave, Edge and Chromium page access needs View > Developer > Allow JavaScript from Apple Events.");
-    steps.push("Safari supports discovery only; its tab positions cannot safely identify a page for binding or actions.");
+    steps.push("In a Mac browser without the extension (always in Safari), atc can only list tabs. It can't read or use them.");
   }
   if (input.tabs.length === 0) steps.push("No open tabs found. Open the page you want help with, then run `atc tabs`.");
   return steps;

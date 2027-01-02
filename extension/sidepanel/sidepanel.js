@@ -43,6 +43,7 @@ ATCUI.start = function start() {
   ATCUI.bindEvents();
   ATCUI.renderAll({ restoreFocus: false });
   ATCUI.bindRuntime();
+  ATCQuestion.start();
   void ATCUI.refreshAll();
   ATCUI.startPolling();
 };

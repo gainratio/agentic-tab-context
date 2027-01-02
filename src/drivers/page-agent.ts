@@ -1,17 +1,18 @@
 /**
  * Node-side access to the single in-page agent (`extension/page-agent.js`) and
- * the result handling both live-tab drivers (extension, macOS) share.
+ * the handling of its results.
  */
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { AtcError, toErrorCode } from "../contracts/errors.js";
 import { assertSafeUploadPath } from "../contracts/path-policy.js";
-import type { ActionRisk, ActionResult, FrameView, PageState, Target, UnsupportedContent } from "../contracts/types.js";
+import type { ActionResult, FrameView, PageState, Target, UnsupportedContent } from "../contracts/types.js";
 import { describeTarget } from "./target.js";
 
 export const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-export const PAGE_AGENT_PATH = join(PACKAGE_ROOT, "extension", "page-agent.js");
+const EXTENSION = join(PACKAGE_ROOT, "extension");
+const { PAGE_FILES } = (await import(pathToFileURL(join(EXTENSION, "sw", "page-files.js")).href)) as { PAGE_FILES: readonly string[] };
 
 export type ActAction = "click" | "type" | "select";
 
@@ -24,14 +25,14 @@ export type PageOp =
   | { op: "act"; action: ActAction; target: Target; label: string; value?: string }
   | { op: "press"; key: string }
   | { op: "upload"; target: Target; label: string; files: ReadonlyArray<{ name: string; type: string; base64: string }> }
-  | { op: "risk"; action: "click" | "type" | "select" | "press" | "upload" | "navigate"; target?: Target; label?: string; key?: string; url?: string }
+  | { op: "unsaved" }
   | { op: "signature" };
 
 let cachedSource: string | undefined;
 
 /** A self-contained script expression that runs `op` and evaluates to its JSON result. */
 export function pageExpression(op: PageOp): string {
-  cachedSource ??= ["page-agent-watch.js", "page-agent-actions.js", "page-agent-snapshot.js", "page-agent.js"].map((file) => readFileSync(join(PACKAGE_ROOT, "extension", file), "utf8")).join("\n");
+  cachedSource ??= PAGE_FILES.map((file) => readFileSync(join(EXTENSION, file), "utf8")).join("\n");
   return `${cachedSource}\n;JSON.stringify(globalThis.__atcAgent.run(${JSON.stringify(op)}))`;
 }
 
@@ -73,6 +74,7 @@ export function actOp(action: ActAction, target: Target, value?: string): PageOp
 
 interface RawAct {
   ok?: unknown;
+  approved?: unknown;
   error?: unknown;
   message?: unknown;
   matched?: unknown;
@@ -81,7 +83,7 @@ interface RawAct {
 /** Turn the agent's act result into an ActionResult or a typed error. */
 export function toActionResult(raw: unknown): ActionResult {
   const result = (typeof raw === "object" && raw !== null ? raw : {}) as RawAct;
-  if (result.ok === true) return { matched: 1 };
+  if (result.ok === true) return { matched: 1, ...(result.approved === true ? { approved: true } : {}) };
   const message = typeof result.message === "string" ? result.message : "the page action failed";
   const details = typeof result.matched === "number" ? { matched: result.matched } : {};
   throw new AtcError(toErrorCode(result.error), message, details);
@@ -91,18 +93,6 @@ export interface PageSignature {
   url: string;
   title: string;
   dom?: string;
-}
-
-export function toActionRisk(raw: unknown): ActionRisk {
-  const result = (typeof raw === "object" && raw !== null ? raw : {}) as { ok?: unknown; error?: unknown; message?: unknown; matched?: unknown; risk?: unknown; summary?: unknown };
-  if (result.ok !== true) {
-    const message = typeof result.message === "string" ? result.message : "the page action risk check failed";
-    const details = typeof result.matched === "number" ? { matched: result.matched } : {};
-    throw new AtcError(toErrorCode(result.error), message, details);
-  }
-  const risk = result.risk === "commit" || result.risk === "input" ? result.risk : "read";
-  const summary = typeof result.summary === "string" && result.summary !== "" ? result.summary.slice(0, 240) : "action";
-  return { risk, summary };
 }
 
 export function toPageSignature(raw: unknown): PageSignature {

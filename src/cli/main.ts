@@ -20,7 +20,9 @@ export interface MainIo {
 
 const RESERVED_KEYS = new Set(["ok", "error", "message"]);
 
-const defaultTransport: Transport = (request, paths, env) => sendRequest(request, paths, { env });
+/** Lines for the person go to stderr, so stdout stays one line of JSON. */
+const defaultTransport: Transport = (request, paths, env) =>
+  sendRequest(request, paths, { env, onNotice: (text) => process.stderr.write(`${text}\n`) });
 
 function errorResponse(error: unknown): ErrorResponse {
   if (isAtcError(error)) {

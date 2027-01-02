@@ -89,6 +89,17 @@ describe("sendRequest against a running daemon", () => {
     expect(error.code).toBe("TIMEOUT");
   });
 
+  it("passes on a line for the person, and gives the command its full time again", async () => {
+    await startServer((envelope, socket) => {
+      setTimeout(() => socket.write(`${JSON.stringify({ id: envelope.id, notice: "Waiting for you" })}\n`), 200);
+      setTimeout(() => reply(socket, envelope.id, { ok: true, asked: envelope.notices }), 400);
+    });
+    const heard: string[] = [];
+    const response = await sendRequest({ method: "list", params: {} }, paths, { requestTimeoutMs: 300, onNotice: (text) => heard.push(text) });
+    expect(response).toStrictEqual({ ok: true, asked: true });
+    expect(heard).toEqual(["Waiting for you"]);
+  });
+
   it("reports DAEMON_UNAVAILABLE when the daemon hangs up without answering", async () => {
     await startServer((_envelope, socket) => socket.end());
     const error = await rejection(sendRequest({ method: "list", params: {} }, paths));

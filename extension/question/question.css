@@ -1,0 +1,96 @@
+/* The box that asks before a risky action, in the colours of the popup or panel it opens in. */
+.question {
+  width: min(360px, calc(100vw - 24px));
+  margin: auto;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.question:focus {
+  outline: none;
+}
+
+.question::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.question > * + * {
+  margin: 12px 0 0;
+}
+
+.question-title {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.question-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.question-facts dt,
+.question-note {
+  color: color-mix(in srgb, var(--text) 72%, var(--bg));
+}
+
+.question-facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.question-why {
+  padding-left: 10px;
+  border-left: 3px solid #d97706;
+}
+
+.question-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.question-actions button {
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--text) 45%, var(--bg));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.question-actions .allow {
+  border-color: #b45309;
+  background: #b45309;
+  color: #fff;
+}
+
+.question-actions button:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.question-actions button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.question-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.question-note {
+  font-size: 11.5px;
+}

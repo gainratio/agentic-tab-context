@@ -1,7 +1,10 @@
-/** Restorable capture hooks shared by the extension and macOS page agent. */
+/** Restorable capture hooks for the page agent. */
 globalThis.__atcWatch = {
+  /** Raise this whenever page-agent.js changes: an open page keeps the old agent until then. */
+  version: 4,
+
   checkUpgrade(agent) {
-    if (!agent || agent.version === 3) return;
+    if (!agent || agent.version === this.version) return;
     if (agent.reloadRequired || (agent.store?.watching && typeof agent.unwatch !== "function")) {
       this.disableLegacy(agent);
       throw new Error("ATC_RELOAD_REQUIRED: Reload this tab before binding it again; old capture hooks cannot be safely removed.");

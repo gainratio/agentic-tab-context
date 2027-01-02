@@ -7,8 +7,6 @@ import { dirname, resolve } from "node:path";
 import type { Locator } from "playwright-core";
 import { AtcError } from "../../contracts/errors.js";
 import type {
-  ActionRisk,
-  ActionRiskRequest,
   ActionResult,
   BrowserDriver,
   BrowserSession,
@@ -21,7 +19,7 @@ import type {
   Target,
 } from "../../contracts/types.js";
 import type { DriverOptions } from "../index.js";
-import { pageExpression, toActionRisk, toPageState } from "../page-agent.js";
+import { pageExpression, toPageState } from "../page-agent.js";
 import { observePlaywrightAction } from "./observe.js";
 import { describeTarget, resolveTarget } from "../target.js";
 import type { ManagedBrowser } from "./executables.js";
@@ -129,15 +127,6 @@ export class PlaywrightDriver implements BrowserDriver {
       await locator.setInputFiles(path);
     });
   }
-
-  async actionRisk(session: BrowserSession, request: ActionRiskRequest): Promise<ActionRisk> {
-    const state = this.live(session);
-    return guard(state, { action: "classify action", code: "ACTION_FAILED" }, async () =>
-      toActionRisk(JSON.parse(await state.page.evaluate<string>(pageExpression({ op: "risk", ...request }))) as unknown),
-    );
-  }
-
-
 
   async screenshot(session: BrowserSession, path: string, fullPage: boolean, redact = true): Promise<ScreenshotResult> {
     const state = this.live(session);

@@ -44,8 +44,6 @@ export const USAGE: readonly string[] = [
   "atc open <browser> [--profile P] [--headless] [--use]   browser: chromium | chrome | brave | edge | firefox | safari | webkit | extension",
   "atc list",
   "atc use <ctx>",
-  "atc confirm <cfm_id>   execute a destructive action after an explicit confirmation",
-  "atc deny <cfm_id>   discard a pending destructive action",
   "atc audit [limit]   show the sanitized audit trail (most recent first)",
   "atc current",
   "atc close [ctx] [--context C]",

@@ -5,20 +5,17 @@
 import { AtcError } from "../contracts/errors.js";
 import { AuditTrail } from "./audit.js";
 import type { Method, OkResponse, Paths, Request, Response } from "../contracts/protocol.js";
-import type { BrowserDriver, BrowserName, BrowserSession, DriverFactory } from "../contracts/types.js";
+import type { BrowserDriver, BrowserName, BrowserSession, DriverFactory, LiveTab } from "../contracts/types.js";
 import { DAEMON_PROTOCOL_VERSION } from "../contracts/version.js";
 import type { ExtensionBridge } from "../drivers/extension/bridge.js";
 import { TabBinder } from "./binding.js";
-import { auditEntries, confirmPending, denyPending } from "./confirmation-handlers.js";
-import { ConfirmationStore } from "./confirmations.js";
 import { bindingList, resolveContext, routeRequest, soleOpenContextId, type RoutedRequest } from "./context-resolve.js";
 import { bindingsResponse } from "./bindings.js";
 import { doctorReport } from "./doctor.js";
 import { eachResponse, isEachRequest } from "./each.js";
 import { KeepAliveTracker, applyKeepAlive, syncLiveTabs } from "./keepalive.js";
-import { resolveConfirmationTtlMs } from "./limits.js";
 import { type Handler, PageCommands, refreshLocation } from "./page-commands.js";
-import { type Params, optionalBoolean, profileParam, requireBrowser, requireString, workspaceOf } from "./params.js";
+import { type Params, optionalBoolean, optionalNonNegativeInteger, profileParam, requireBrowser, requireString, workspaceOf } from "./params.js";
 import type { ContextRegistry } from "./registry.js";
 import { noCurrent, parseRequest, redact, toErrorResponse, typedValueOf } from "./responses.js";
 import { extensionTabToOpen } from "./tabs.js";
@@ -26,7 +23,7 @@ import { extensionTabToOpen } from "./tabs.js";
 export interface DaemonServiceDeps {
   registry: ContextRegistry; driverFactory: DriverFactory; paths: Paths;
   env?: NodeJS.ProcessEnv; now?: () => Date;
-  extensionBridge?: ExtensionBridge; extensionDriver?: BrowserDriver; macosDriver?: BrowserDriver;
+  extensionBridge?: ExtensionBridge; extensionDriver?: BrowserDriver; macosTabs?: () => Promise<LiveTab[]>;
 }
 export type { RoutedRequest };
 
@@ -40,7 +37,6 @@ export class DaemonService {
   private readonly shutdownListeners: Array<() => void> = [];
   private readonly binder: TabBinder;
   private readonly handlers: Record<Method, Handler>;
-  private readonly confirmations: ConfirmationStore;
   private readonly audit: AuditTrail;
 
   constructor(private readonly deps: DaemonServiceDeps) {
@@ -48,13 +44,12 @@ export class DaemonService {
     this.env = deps.env ?? process.env;
     this.now = deps.now ?? (() => new Date());
     this.audit = new AuditTrail(deps.paths.auditLog, this.now);
-    this.confirmations = new ConfirmationStore({ now: this.now, ttlMs: resolveConfirmationTtlMs(this.env) });
     this.binder = new TabBinder({
       ...deps, env: this.env, now: this.now, drivers: this.drivers, driverFor: (browser) => this.driverFor(browser),
       attach: (id, driver, session) => this.attach(id, driver, session),
       onKeepAlive: (id, reused) => this.enableBoundKeepAlive(id, reused), audit: this.audit,
     });
-    const page = new PageCommands({ registry: this.registry, keepAlive: this.keepAlive, paths: deps.paths, env: this.env, now: this.now, resolve: (p) => resolveContext(this.resolveDeps(), p), confirmations: this.confirmations, audit: this.audit });
+    const page = new PageCommands({ registry: this.registry, keepAlive: this.keepAlive, paths: deps.paths, env: this.env, now: this.now, resolve: (p) => resolveContext(this.resolveDeps(), p), audit: this.audit });
     this.handlers = { ...this.contextHandlers(), ...page.handlers() };
     deps.extensionBridge?.onTabsChanged((_key, tabs) => syncLiveTabs(this.registry, this.keepAlive, tabs));
   }
@@ -92,7 +87,7 @@ export class DaemonService {
   onShutdown(listener: () => void): void { this.shutdownListeners.push(listener); }
   async closeAll(): Promise<void> { await Promise.allSettled(this.registry.openSessions().map(({ id }) => this.closeContext(id))); }
 
-  private contextHandlers(): Pick<Record<Method, Handler>, "open" | "tabs" | "bind" | "bindings" | "list" | "use" | "current" | "close" | "doctor" | "ping" | "shutdown" | "confirm" | "deny" | "audit"> {
+  private contextHandlers(): Pick<Record<Method, Handler>, "open" | "tabs" | "bind" | "bindings" | "list" | "use" | "current" | "close" | "doctor" | "ping" | "shutdown" | "audit"> {
     return {
       open: (p) => this.open(p),
       tabs: (p) => this.binder.tabs(p),
@@ -105,15 +100,7 @@ export class DaemonService {
       doctor: () => this.doctor(),
       ping: () => Promise.resolve({ ok: true, pid: process.pid, protocol: DAEMON_PROTOCOL_VERSION }),
       shutdown: () => this.shutdown(),
-      ...this.confirmationHandlers(),
-    };
-  }
-
-  private confirmationHandlers(): Pick<Record<Method, Handler>, "confirm" | "deny" | "audit"> {
-    return {
-      confirm: (p) => confirmPending({ confirmations: this.confirmations, handlers: this.handlers, audit: this.audit }, p),
-      deny: (p) => denyPending({ confirmations: this.confirmations, handlers: this.handlers, audit: this.audit }, p),
-      audit: (p) => Promise.resolve(auditEntries(this.audit, p)),
+      audit: (p) => Promise.resolve({ ok: true, entries: this.audit.read(optionalNonNegativeInteger(p, "limit")) }),
     };
   }
 

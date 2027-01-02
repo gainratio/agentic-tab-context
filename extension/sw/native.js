@@ -12,6 +12,8 @@ import { hasHostAccess } from "./permissions.js";
 import { normalizeDaemonReply, responseTypeFor } from "./requests.js";
 
 const HOST_NAME = "com.gainratio.atc";
+/** What this extension speaks, as EXTENSION_PROTOCOL_VERSION in src/contracts/extension.ts. 3: risky actions ask the person. */
+const PROTOCOL = 3;
 const NATIVE_REPLY_TYPES = new Set(["bindings", "pinned", "shared", "unshared", "activated", "keepalive"]);
 const REQUEST_TIMEOUT_MS = Object.freeze({
   bindings: 10_000,
@@ -50,7 +52,7 @@ export async function connect() {
     void onMessage({ type: "daemon", connected: false });
   });
   await chrome.storage.session.set({ atcHost: "connected" });
-  send({ type: "hello", browser: browserName(), instance: await instanceId(), protocol: 2, version: typeof chrome.runtime.getManifest === "function" ? chrome.runtime.getManifest().version : "unknown" });
+  send({ type: "hello", browser: browserName(), instance: await instanceId(), protocol: PROTOCOL, version: typeof chrome.runtime.getManifest === "function" ? chrome.runtime.getManifest().version : "unknown" });
 }
 
 export function send(message) {

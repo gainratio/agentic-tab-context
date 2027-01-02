@@ -179,6 +179,7 @@ function startPopup() {
   openSharedButton.addEventListener("click", () => void openSharedTabs());
   keepAliveToggle?.addEventListener("change", () => void toggleTabKeepAlive());
   watchStatusChanges();
+  ATCQuestion.start(() => window.close());
   void showStatus();
   void showTab();
 }

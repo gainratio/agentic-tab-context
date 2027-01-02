@@ -173,8 +173,6 @@ export const COMMANDS: Readonly<Record<string, CommandSpec>> = {
       params: { ...contextFlag(p), target: parseTarget(p), file: resolve(requiredPositional(p, 0, "file")) },
     }),
   },
-  confirm: { positionals: ["id"], flags: [], build: (p) => ({ method: "confirm", params: { id: requiredPositional(p, 0, "id") } }) },
-  deny: { positionals: ["id"], flags: [], build: (p) => ({ method: "deny", params: { id: requiredPositional(p, 0, "id") } }) },
   audit: {
     positionals: ["limit?"],
     flags: [],

@@ -2,9 +2,9 @@
  * Shared contracts for agentic-tab-context (atc). Every module (cli,
  * daemon, drivers) imports from here and never from each other's internals.
  */
-import type { ActionRisk, ActionRiskRequest, FrameView, UnsupportedContent } from "./action.js";
+import type { FrameView, UnsupportedContent } from "./action.js";
 
-export type { ActionRisk, ActionRiskRequest, FrameView, UnsupportedContent } from "./action.js";
+export type { FrameView, UnsupportedContent } from "./action.js";
 
 export const BROWSERS = [
   "chromium",
@@ -125,6 +125,8 @@ export interface ActionResult {
   matched: number; // always 1 on success
   /** Best-effort observed effect for drivers that can compare before/after state. */
   effect?: ActionEffect;
+  /** The person was asked about this action and allowed it. */
+  approved?: true;
 }
 
 export interface ScreenshotResult {
@@ -179,8 +181,6 @@ export interface BrowserDriver {
   select(session: BrowserSession, target: Target, value: string): Promise<ActionResult>;
   press(session: BrowserSession, key: string): Promise<ActionResult>;
   upload(session: BrowserSession, target: Target, path: string): Promise<ActionResult>;
-  /** Classify a requested action against the live page before executing it. */
-  actionRisk?(session: BrowserSession, request: ActionRiskRequest): Promise<ActionRisk>;
   screenshot(session: BrowserSession, path: string, fullPage: boolean, redact?: boolean): Promise<ScreenshotResult>;
   console(session: BrowserSession, sinceSeq: number): Promise<ConsoleEntry[]>;
   network(session: BrowserSession, sinceSeq: number): Promise<NetworkEntry[]>;

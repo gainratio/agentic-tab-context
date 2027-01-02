@@ -25,8 +25,6 @@ export type Request =
   | { method: "press"; params: { context?: string; each?: boolean; key: string } }
   | { method: "upload"; params: { context?: string; each?: boolean; target: Target; file: string } }
   | { method: "keepalive"; params: { context?: string; mode?: KeepAliveMode } }
-  | { method: "confirm"; params: { id: string } }
-  | { method: "deny"; params: { id: string } }
   | { method: "audit"; params: { limit?: number } }
   | { method: "doctor"; params: Record<string, never> }
   | { method: "ping"; params: Record<string, never> }
@@ -41,6 +39,8 @@ export interface RequestEnvelope {
   auth?: string;
   /** Optional client workspace (`ATC_WORKSPACE`) used to scope shared-tab operations. */
   workspace?: string;
+  /** This client can read `NoticeEnvelope` lines before the response. Older ones can't. */
+  notices?: true;
 }
 
 export type OkResponse = { ok: true } & Record<string, unknown>;
@@ -55,6 +55,12 @@ export type Response = OkResponse | ErrorResponse;
 export interface ResponseEnvelope {
   id: number;
   response: Response;
+}
+
+/** A line for the person at the command line while the request still runs. */
+export interface NoticeEnvelope {
+  id: number;
+  notice: string;
 }
 
 /** Paths derived from ATC_HOME (default: ~/.atc). */

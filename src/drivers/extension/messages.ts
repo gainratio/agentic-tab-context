@@ -74,6 +74,10 @@ function parseResult(raw: Raw): ExtensionToDaemon | undefined {
   };
 }
 
+function parseAsking(raw: Raw): ExtensionToDaemon | undefined {
+  return isId(raw.id) ? { type: "asking", id: raw.id } : undefined;
+}
+
 function parsePin(raw: Raw): ExtensionToDaemon | undefined {
   return isPositiveId(raw.id) && isPositiveId(raw.tabId) ? { type: "pin", id: raw.id, tabId: raw.tabId } : undefined;
 }
@@ -103,6 +107,7 @@ const PARSERS: Readonly<Record<string, (raw: Raw) => ExtensionToDaemon | undefin
   hello: parseHello,
   tabs: parseTabs,
   result: parseResult,
+  asking: parseAsking,
   pin: parsePin,
   bindings: parseBindings,
   share: parseShare,

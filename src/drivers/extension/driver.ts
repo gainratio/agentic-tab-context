@@ -7,8 +7,8 @@ import { mkdir, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { AtcError } from "../../contracts/errors.js";
 import type { ExtensionAction } from "../../contracts/extension.js";
-import type { ActionRisk, ActionRiskRequest, ActionResult, BrowserDriver, BrowserSession, ConsoleEntry, LiveTab, NetworkEntry, OpenOptions, PageState, ScreenshotResult, Target } from "../../contracts/types.js";
-import { type ActAction, type PageOp, actOp, toActionRisk, toActionResult, toEntries, toPageState, uploadOp } from "../page-agent.js";
+import type { ActionResult, BrowserDriver, BrowserSession, ConsoleEntry, LiveTab, NetworkEntry, OpenOptions, PageState, ScreenshotResult, Target } from "../../contracts/types.js";
+import { type ActAction, type PageOp, actOp, toActionResult, toEntries, toPageState, uploadOp } from "../page-agent.js";
 import { observeExtensionAction } from "./observe.js";
 import { type ExtensionBridge, parseExtensionTabId } from "./bridge.js";
 
@@ -129,11 +129,6 @@ export class ExtensionDriver implements BrowserDriver {
 
   async upload(session: BrowserSession, target: Target, path: string): Promise<ActionResult> {
     return this.observed(session, async () => toActionResult(await this.page(session, uploadOp(target, path))));
-  }
-
-  async actionRisk(session: BrowserSession, request: ActionRiskRequest): Promise<ActionRisk> {
-    const op: PageOp = { op: "risk", ...request };
-    return toActionRisk(await this.page(session, op));
   }
 
   async setKeepAlive(session: BrowserSession, enabled: boolean): Promise<void> {

@@ -1,30 +1,34 @@
 /**
  * atc page agent: the single source of in-page logic (inspect, act, console and
- * network capture). The browser extension injects this file with
- * chrome.scripting; the macOS driver evaluates it through Apple Events.
- * It defines `globalThis.__atcAgent` and is safe to inject repeatedly.
+ * network capture). The browser extension injects it with chrome.scripting, last of
+ * the files in sw/page-files.js. It defines `globalThis.__atcAgent` and is safe to
+ * inject repeatedly.
  */
 globalThis.__atcWatch.checkUpgrade(globalThis.__atcAgent);
 globalThis.__atcAgent =
-  globalThis.__atcAgent && globalThis.__atcAgent.version === 3
+  globalThis.__atcAgent && globalThis.__atcAgent.version === globalThis.__atcWatch.version
     ? globalThis.__atcAgent
     : {
-        version: 3,
+        version: globalThis.__atcWatch.version,
         store: globalThis.__atcAgent?.store ?? { console: [], network: [], seq: 0, watching: false },
-        pressKeys: ["Enter", "Escape", "Tab", " ", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"],
+        /** Each element we asked the person about, with the id of that question. */
+        asked: new WeakMap(),
         cap: 500,
         entryByteCap: 4096,
         bufferByteCap: 262144,
+        /** Longest name or row text repeated in an answer or a question. */
+        longestName: 120,
 
-        run(op) {
+        /** `allowed` is the id of the question the person said yes to. It never comes from `op`, which others can write. */
+        run(op, allowed) {
           if (op.op === "inspect") return this.inspect(op);
-          if (op.op === "act") return this.act(op);
-          if (op.op === "press") return this.press(op);
-          if (op.op === "upload") return this.upload(op);
+          if (op.op === "act") return this.act(op, allowed);
+          if (op.op === "press") return globalThis.__atcActions.press(this, op, allowed);
+          if (op.op === "upload") return globalThis.__atcActions.upload(this, op, allowed);
           if (op.op === "watch") return this.watch();
           if (op.op === "unwatch") return this.unwatch();
           if (op.op === "logs") return this.logs(op.kind, op.since);
-          if (op.op === "risk") return globalThis.__atcActions.risk(this, op);
+          if (op.op === "unsaved") return globalThis.__atcActions.unsaved(this);
           if (op.op === "signature") return globalThis.__atcActions.signature(this);
           if (op.op === "keepalive") return globalThis.__atcActions.keepalive();
           return { ok: false, error: "INVALID_ARGUMENT", message: "unknown page operation" };
@@ -99,55 +103,29 @@ globalThis.__atcAgent =
           }
           return elements;
         },
-        candidates(target) {
-          const matches = this.matchKind(target, this.elements());
-          return target.within === undefined ? matches : this.within(matches, target.within);
+        /** The element that really has the focus, also inside a shadow root. */
+        focused() {
+          let el = document.activeElement ?? document.body;
+          while (el.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+          return el;
         },
-        matchKind(target, all) {
-          if (target.kind === "selector") return all.filter((el) => el.matches(target.selector));
-          if (target.kind === "role") return this.matchRole(target, all);
-          if (target.kind === "label") return all.filter((el) => /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && this.label(el) === target.label);
-          if (target.kind === "text") return all.filter((el) => this.text(el) === target.text);
-          const attribute = target.kind === "placeholder" ? "placeholder" : "data-testid";
-          return all.filter((el) => el.getAttribute(attribute) === target[target.kind]);
+        /** What a control is called on the page. Never what somebody typed into it. */
+        control(el) {
+          const typed = globalThis.__atcRisk.takesText(el);
+          const name = (typed ? this.label(el) || el.getAttribute("placeholder") : this.name(el)) || el.title;
+          const row = globalThis.__atcRows.textOf(el);
+          return { role: this.role(el) || el.tagName.toLowerCase(), name: this.clip(name), ...(row && { row: this.clip(row) }) };
         },
-        matchRole(target, all) {
-          const byRole = all.filter((el) => this.role(el) === target.role);
-          if (target.name === undefined) return byRole;
-          const exact = byRole.filter((el) => this.name(el) === target.name);
-          return exact.length > 0 ? exact : this.nameFallback(byRole, target.name);
+        clip(text) {
+          return text.length > this.longestName ? `${text.slice(0, this.longestName)}…` : text;
         },
-        within(matches, text) {
-          const needle = text.toLowerCase();
-          const containers = this.elements().filter((el) => this.visible(el) && this.text(el).toLowerCase().includes(needle));
-          return matches.filter((el) => containers.some((container) => container !== el && container.contains(el)));
-        },
-        nameFallback(byRole, wanted) {
-          const needle = this.normalizeName(wanted);
-          if (needle.length < 6) return [];
-          return byRole.filter((el) => this.normalizeName(this.name(el)).includes(needle));
-        },
-        normalizeName(value) {
-          return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
-        },
-        pick(target, label) {
-          const all = this.candidates(target);
-          const matches = all.filter((el) => this.visible(el));
-          const count = matches.length;
-          if (count === 0 && all.length > 0) return { error: "ELEMENT_HIDDEN", message: `${all.length} matching element(s) are hidden`, matched: all.length };
-          if (count === 0) return { error: "TARGET_NOT_FOUND", message: `no visible element matches ${label}`, matched: 0 };
-          if (target.nth === undefined && count > 1) {
-            return { error: "AMBIGUOUS_TARGET", message: `${count} visible elements match ${label}; pass --nth N (0-based)`, matched: count };
-          }
-          const index = target.nth ?? 0;
-          if (index >= count) return { error: "TARGET_NOT_FOUND", message: `nth=${index} is out of range (${count} matched)`, matched: count };
-          return { element: matches[index] };
-        },
-        act(op) {
-          const picked = this.pick(op.target, op.label);
+        act(op, allowed) {
+          const picked = globalThis.__atcMatch.pick(this, op.target, op.label);
           if (!picked.element) return { ok: false, ...picked };
           const el = picked.element;
           if (this.disabled(el)) return { ok: false, error: "ELEMENT_DISABLED", message: `${op.label} is disabled`, matched: 1 };
+          const held = globalThis.__atcRisk.hold(this, op, el, allowed);
+          if (held) return held;
           if (op.action === "click") el.click();
           if (op.action === "type") this.fill(el, op.value);
           if (op.action === "select") return this.choose(el, op.value, op.label);
@@ -155,12 +133,6 @@ globalThis.__atcAgent =
         },
         disabled(el) {
           return el.matches(":disabled") || el.getAttribute("aria-disabled") === "true";
-        },
-        press(op) {
-          return globalThis.__atcActions.press(this, op);
-        },
-        upload(op) {
-          return globalThis.__atcActions.upload(this, op);
         },
         fill(el, value) {
           el.focus();
@@ -170,13 +142,16 @@ globalThis.__atcAgent =
         },
         choose(el, value, label) {
           if (!el || el.tagName !== "SELECT") return { ok: false, error: "ACTION_FAILED", message: `${label} is not a <select>` };
-          const options = [...el.options];
-          const option = options.find((o) => o.label === value) || options.find((o) => o.value === value);
+          const option = this.option(el, value);
           if (!option) return { ok: false, error: "TARGET_NOT_FOUND", message: `${label} has no option matching the value`, matched: 0 };
           el.value = option.value;
           el.dispatchEvent(new Event("input", { bubbles: true }));
           el.dispatchEvent(new Event("change", { bubbles: true }));
           return { ok: true, matched: 1 };
+        },
+        option(el, value) {
+          const options = [...(el.options ?? [])];
+          return options.find((o) => o.label === value) || options.find((o) => o.value === value);
         },
         password(el) {
           if (!el || el.tagName !== "INPUT") return false;

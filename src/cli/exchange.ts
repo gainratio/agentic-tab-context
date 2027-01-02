@@ -3,8 +3,9 @@
  */
 import { createConnection, type Socket } from "node:net";
 import { ERROR_CODES, AtcError } from "../contracts/errors.js";
-import type { Request, RequestEnvelope, Response } from "../contracts/protocol.js";
+import type { NoticeEnvelope, Request, RequestEnvelope, Response, ResponseEnvelope } from "../contracts/protocol.js";
 import { readLines, writeLine } from "../transport/lines.js";
+import type { Notice } from "../transport/notices.js";
 
 /** Raised when nothing is listening on the socket yet. */
 export class NoDaemon extends Error {}
@@ -26,17 +27,18 @@ function isResponse(value: unknown): value is Response {
   );
 }
 
-function decodeLine(line: string, id: number): Response {
+function decodeLine(line: string, id: number): NoticeEnvelope | ResponseEnvelope {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
   } catch {
     throw new AtcError("INTERNAL", "daemon sent a response that is not valid JSON");
   }
-  if (!isRecord(parsed) || parsed.id !== id || !isResponse(parsed.response)) {
-    throw new AtcError("INTERNAL", "daemon sent a malformed or mismatched response envelope");
+  if (isRecord(parsed) && parsed.id === id) {
+    if (typeof parsed.notice === "string") return { id, notice: parsed.notice };
+    if (isResponse(parsed.response)) return { id, response: parsed.response };
   }
-  return parsed.response;
+  throw new AtcError("INTERNAL", "daemon sent a malformed or mismatched response envelope");
 }
 
 function connectError(error: NodeJS.ErrnoException, connected: boolean): Error {
@@ -54,21 +56,32 @@ class Exchange {
     private readonly socket: Socket,
     private readonly resolve: (response: Response) => void,
     private readonly reject: (error: unknown) => void,
+    private readonly onNotice: Notice,
     timeout: { ms: number; method: string },
   ) {
     const message = `daemon did not answer "${timeout.method}" within ${timeout.ms} ms`;
     this.timer = setTimeout(() => this.fail(new AtcError("TIMEOUT", message, { timeoutMs: timeout.ms })), timeout.ms);
   }
 
-  succeed(line: string, id: number): void {
-    let response: Response;
+  send(envelope: RequestEnvelope): void {
+    this.connected = true;
+    writeLine(this.socket, envelope);
+  }
+
+  receive(line: string, id: number): void {
     try {
-      response = decodeLine(line, id);
+      const envelope = decodeLine(line, id);
+      if ("notice" in envelope) this.keepWaiting(envelope.notice);
+      else this.finish(() => this.resolve(envelope.response));
     } catch (error) {
       this.fail(error);
-      return;
     }
-    this.finish(() => this.resolve(response));
+  }
+
+  /** The command waits for the person, so it gets its full time again. */
+  private keepWaiting(notice: string): void {
+    this.timer.refresh();
+    this.onNotice(notice);
   }
 
   fail(error: unknown): void {
@@ -84,18 +97,22 @@ class Exchange {
   }
 }
 
+export interface ExchangeOptions extends Pick<RequestEnvelope, "auth" | "workspace"> {
+  timeoutMs: number;
+  /** Hears lines for the person that arrive before the response. */
+  onNotice?: Notice;
+}
+
 /** Send one envelope and resolve with the decoded response line. */
-export function exchange(socketPath: string, request: Request, timeoutMs: number, auth?: string, workspace?: string): Promise<Response> {
+export function exchange(socketPath: string, request: Request, options: ExchangeOptions): Promise<Response> {
   const id = nextId++;
+  const { timeoutMs, onNotice = () => undefined, ...envelope } = options;
   return new Promise<Response>((resolve, reject) => {
     const socket = createConnection(socketPath);
-    const ex = new Exchange(socket, resolve, reject, { ms: timeoutMs, method: request.method });
-    socket.on("connect", () => {
-      ex.connected = true;
-      writeLine(socket, { id, request, ...(auth === undefined ? {} : { auth }), ...(workspace === undefined ? {} : { workspace }) } satisfies RequestEnvelope);
-    });
+    const ex = new Exchange(socket, resolve, reject, onNotice, { ms: timeoutMs, method: request.method });
+    socket.on("connect", () => ex.send({ id, request, notices: true, ...envelope }));
     readLines(socket, MAX_RESPONSE_BYTES, {
-      onLine: (line) => ex.succeed(line, id),
+      onLine: (line) => ex.receive(line, id),
       onOverflow: () => ex.fail(new AtcError("INTERNAL", "daemon response exceeded the size limit")),
     });
     socket.on("error", (error: NodeJS.ErrnoException) => ex.fail(connectError(error, ex.connected)));

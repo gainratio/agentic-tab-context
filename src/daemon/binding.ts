@@ -7,6 +7,7 @@ import type { OkResponse } from "../contracts/protocol.js";
 import type { AuditTrail } from "./audit.js";
 import type { BrowserDriver, BrowserName, BrowserSession, LiveTab, TabContext } from "../contracts/types.js";
 import type { ExtensionBridge } from "../drivers/extension/bridge.js";
+import { macosTabRefusal } from "../drivers/macos-tabs.js";
 import { type Params, optionalBoolean, optionalBrowser, optionalString, parseBindOptions } from "./params.js";
 import type { ContextRegistry } from "./registry.js";
 import { isSensitiveUrl } from "./sensitive.js";
@@ -22,7 +23,7 @@ export interface BinderDeps {
   onKeepAlive?: (contextId: string, reused: boolean) => Promise<void>;
   extensionBridge?: ExtensionBridge;
   extensionDriver?: BrowserDriver;
-  macosDriver?: BrowserDriver;
+  macosTabs?: () => Promise<LiveTab[]>;
   /** Test/backward escape hatch; normal extension use requires a user share. */
   env?: NodeJS.ProcessEnv;
   audit?: AuditTrail;
@@ -45,6 +46,7 @@ export class TabBinder {
   async bind(params: Params): Promise<OkResponse> {
     const options = parseBindOptions(params);
     const chosen = selectTabToBind(await this.discover(), options);
+    if (chosen.source === "macos") throw macosTabRefusal(chosen);
     assertNotSensitive(chosen);
     assertSharedOrManaged(this.deps, chosen);
     // Binding a tab never changes the active target by itself; `--use` is explicit.
@@ -89,8 +91,8 @@ export class TabBinder {
 
   async discover(): Promise<LiveTab[]> {
     await this.deps.extensionBridge?.settle();
-    const { registry, drivers, extensionDriver, macosDriver } = this.deps;
-    return collectAllTabs({ registry, drivers, ...(extensionDriver && { extensionDriver }), ...(macosDriver && { macosDriver }) });
+    const { registry, drivers, extensionDriver, macosTabs } = this.deps;
+    return collectAllTabs({ registry, drivers, ...(extensionDriver && { extensionDriver }), ...(macosTabs && { macosTabs }) });
   }
 
   private reuse(existing: TabContext, chosen: LiveTab, makeCurrent: boolean): OkResponse {
@@ -140,7 +142,6 @@ export class TabBinder {
 
   private driverForTab(tab: LiveTab): BrowserDriver {
     if (tab.source === "extension" && this.deps.extensionDriver !== undefined) return this.deps.extensionDriver;
-    if (tab.source === "macos" && this.deps.macosDriver !== undefined) return this.deps.macosDriver;
     return this.deps.driverFor(tab.browser);
   }
 }

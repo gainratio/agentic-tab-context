@@ -6,9 +6,9 @@ import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { type Socket, createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AtcError } from "../../src/contracts/errors.js";
-import { EXTENSION_NAVIGATION_TIMEOUT_MS } from "../../src/contracts/extension.js";
+import { ANSWER_TIME_MS, EXTENSION_COMMAND_TIMEOUT_MS, EXTENSION_NAVIGATION_TIMEOUT_MS } from "../../src/contracts/extension.js";
 import { resolvePaths } from "../../src/contracts/paths.js";
 import type { BindingView } from "../../src/contracts/types.js";
 import { ContextRegistry } from "../../src/daemon/registry.js";
@@ -16,6 +16,7 @@ import { DaemonService } from "../../src/daemon/service.js";
 import { ExtensionBridge } from "../../src/drivers/extension/bridge.js";
 import { ExtensionDriver } from "../../src/drivers/extension/driver.js";
 import { parseExtensionMessage } from "../../src/drivers/extension/messages.js";
+import { withNotice } from "../../src/transport/notices.js";
 
 type Json = Record<string, unknown>;
 const INSTANCE = "0a1b2c3d";
@@ -129,6 +130,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   host?.socket.destroy();
   await bridge.close();
   rmSync(dir, { recursive: true, force: true });
@@ -195,6 +197,34 @@ describe("ExtensionBridge", () => {
     const reloadCommand = await host.next();
     host.send({ type: "result", id: reloadCommand.id, ok: false, error: "NOT_A_REAL_CODE", message: "boom" });
     await expect(reload).rejects.toMatchObject({ code: "ACTION_FAILED", message: "boom" });
+  });
+
+  it("waits for the person's answer, and says at the command line where to give it", async () => {
+    await connectBrowser();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const heard: string[] = [];
+    const clicking = withNotice((text) => heard.push(text), () => bridge.dispatch(TAB, "page", {}));
+    const command = await host.next();
+    expect(command).toMatchObject({ type: "command", protocol: 3 });
+    host.send({ type: "asking", id: command.id });
+    await vi.waitUntil(() => heard.length === 1);
+    expect(heard[0]).toMatch(/^Waiting for you: click the Tab Context icon in Chromium\./);
+
+    await vi.advanceTimersByTimeAsync(ANSWER_TIME_MS);
+    host.send({ type: "result", id: command.id, ok: true, result: "done" });
+    expect(await clicking).toBe("done");
+  });
+
+  it("gives up on an extension that never comes back after asking", async () => {
+    await connectBrowser();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const heard: string[] = [];
+    const clicking = withNotice((text) => heard.push(text), () => bridge.dispatch(TAB, "page", {}));
+    const failed = expect(clicking).rejects.toMatchObject({ code: "TIMEOUT" });
+    host.send({ type: "asking", id: (await host.next()).id });
+    await vi.waitUntil(() => heard.length === 1);
+    await vi.advanceTimersByTimeAsync(ANSWER_TIME_MS + EXTENSION_COMMAND_TIMEOUT_MS);
+    await failed;
   });
 
   it("closes the context when the user closes the bound tab", async () => {

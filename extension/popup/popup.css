@@ -213,6 +213,18 @@ body.standalone {
   font-size: 14px;
 }
 
+/* A question takes the whole popup, which then is as tall as the question. */
+.asking .card {
+  display: none;
+}
+
+.asking .question {
+  position: static;
+  width: auto;
+  border: 0;
+  border-radius: 0;
+}
+
 .standalone .card {
   width: min(100%, 560px);
   padding: 24px;
