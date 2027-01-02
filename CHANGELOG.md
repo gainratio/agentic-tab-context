@@ -52,7 +52,7 @@ This section is prepared as `0.5.2`; it has not been tagged, published to npm, o
 - Added `.env.example`, `CLAUDE.md`, `CHANGELOG.md`, `package.json` keywords, and the developer architecture/configuration section in `README.md`.
 
 ### Security
-- Implemented Northstar hardening controls across socket authentication, path policy, sensitive-field screenshot redaction, and extension manifest allowlists (#24, #28, #29, #31).
+- Tightened socket authentication, file path rules, hiding of sensitive fields in screenshots, and the list of allowed extensions (#24, #28, #29, #31).
 - Required explicit user tab sharing via the side panel or toolbar popup before an agent can bind an extension tab (`TAB_NOT_SHARED`, #28).
 - Authenticated both local Unix IPC sockets (`daemon.sock` and `bridge.sock`) with a per-install token (#29).
 - Redacted password and secret controls in extension viewport screenshots (#24).
