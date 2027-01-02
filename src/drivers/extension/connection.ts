@@ -13,6 +13,7 @@ import type { LiveTab } from "../../contracts/types.js";
 import { MAX_INBOUND_FRAME_BYTES } from "../../transport/frames.js";
 import { readLines, writeLine } from "../../transport/lines.js";
 import { type Notice, currentNotice } from "../../transport/notices.js";
+import { inParts } from "../../transport/parts.js";
 import type { PageOp } from "../page-agent.js";
 import { parseExtensionMessage } from "./messages.js";
 
@@ -77,8 +78,12 @@ export class ExtensionConnection {
     };
     return new Promise((resolve, reject) => {
       this.pending.set(id, { action, resolve, reject, timer: this.deadline(id, EXTENSION_COMMAND_TIMEOUT_MS), notice: currentNotice() });
-      writeLine(this.socket, command);
+      this.send(command);
     });
+  }
+
+  private send(message: ExtensionCommand | PanelReply): void {
+    for (const part of inParts(message)) writeLine(this.socket, part);
   }
 
   private tooOld(): AtcError {
@@ -134,10 +139,10 @@ export class ExtensionConnection {
     const { id } = request;
     const type = REPLY_TYPES[request.type];
     try {
-      writeLine(this.socket, { type, id, ok: true, ...(await this.carryOut(request)) } satisfies PanelReply);
+      this.send({ type, id, ok: true, ...(await this.carryOut(request)) });
     } catch (error) {
       const empty = request.type === "bindings" ? { current: null, bindings: [] } : {};
-      writeLine(this.socket, { type, id, ok: false, ...empty, message: errorMessage(error) } satisfies PanelReply);
+      this.send({ type, id, ok: false, ...empty, message: errorMessage(error) });
     }
   }
 

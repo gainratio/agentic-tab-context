@@ -4,8 +4,8 @@
  * socket is absent and replays identity + latest tab list on every reconnect.
  */
 import type { Socket } from "node:net";
-import { HOST_RECONNECT_MS, type HostToExtension } from "../contracts/extension.js";
-import { FrameDecoder, MAX_OUTBOUND_FRAME_BYTES, encodeFrame } from "../transport/frames.js";
+import { type ExtensionToDaemon, HOST_RECONNECT_MS, type HostToExtension } from "../contracts/extension.js";
+import { FrameDecoder, MAX_INBOUND_FRAME_BYTES, MAX_OUTBOUND_FRAME_BYTES, OversizedFrame, encodeFrame } from "../transport/frames.js";
 import { readLines, writeLine } from "../transport/lines.js";
 
 export interface RelayIo {
@@ -41,7 +41,7 @@ export class NativeRelay {
   }
 
   fromBrowser(chunk: Buffer): void {
-    for (const message of this.decoder.push(chunk)) this.forward(message);
+    for (const message of this.decoder.push(chunk)) this.forward(message instanceof OversizedFrame ? tooBig(message) : message);
   }
 
   private forward(message: unknown): void {
@@ -119,6 +119,13 @@ export class NativeRelay {
       // A malformed or oversized daemon message is dropped; the daemon times the command out.
     }
   }
+}
+
+/** What the daemon hears instead of a result that is too big. The extension writes a result's id first. */
+function tooBig({ start, bytes }: OversizedFrame): Extract<ExtensionToDaemon, { type: "result" }> {
+  const id = Number(/^\{"type":"result","id":(\d+),/.exec(start)?.[1] ?? -1);
+  const message = `the browser's answer is ${bytes} bytes, and atc takes at most ${MAX_INBOUND_FRAME_BYTES}; for a screenshot, make the window smaller`;
+  return { type: "result", id, ok: false, error: "ACTION_FAILED", message };
 }
 
 function messageType(message: unknown): string | undefined {

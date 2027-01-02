@@ -57,7 +57,7 @@ function serveConnection(socket: Socket, service: DaemonService, queue: KeyedQue
   readLines(socket, MAX_LINE_BYTES, {
     onLine: (line) => void dispatchLine(line, service, queue, options, (notice) => writeLine(socket, notice)).then((envelope) => writeLine(socket, envelope)),
     onOverflow: () => {
-      writeLine(socket, invalidEnvelope(-1, "request line too long"));
+      writeLine(socket, invalidEnvelope(-1, "this command takes more than 1 MiB, so nothing was done"));
       socket.end();
     },
   });

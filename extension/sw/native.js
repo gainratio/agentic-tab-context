@@ -28,6 +28,8 @@ let port = null;
 let onMessage = () => undefined;
 let nextRequestId = 1;
 const pending = new Map();
+/** What has arrived of a message that is too big for one (src/transport/parts.ts). */
+let joined = "";
 
 export function setMessageHandler(handler) {
   onMessage = handler;
@@ -40,9 +42,9 @@ export function isConnected() {
 export async function connect() {
   if (port !== null) return;
   port = chrome.runtime.connectNative(HOST_NAME);
-  port.onMessage.addListener((message) => {
-    if (receiveReply(message)) return;
-    void onMessage(message);
+  port.onMessage.addListener((part) => {
+    const message = whole(part);
+    if (message !== undefined && !receiveReply(message)) void onMessage(message);
   });
   port.onDisconnect.addListener(() => {
     const error = chrome.runtime.lastError ? chrome.runtime.lastError.message : "";
@@ -53,6 +55,19 @@ export async function connect() {
   });
   await chrome.storage.session.set({ atcHost: "connected" });
   send({ type: "hello", browser: browserName(), instance: await instanceId(), protocol: PROTOCOL, version: typeof chrome.runtime.getManifest === "function" ? chrome.runtime.getManifest().version : "unknown" });
+}
+
+/** The message, or undefined while more parts of it are to come. */
+function whole(message) {
+  if (message?.type !== "part") {
+    joined = ""; // Parts come one right after the other, so the rest of these got lost.
+    return message;
+  }
+  joined += message.text;
+  if (!message.last) return undefined;
+  const text = joined;
+  joined = "";
+  return JSON.parse(text);
 }
 
 export function send(message) {

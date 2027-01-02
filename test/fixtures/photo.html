@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<title>Photo wall</title>
+<style>body { margin: 0 } img { display: block }</style>
+<img alt="Noise">
+<label>Photo <input type="file"></label>
+<label>Note <textarea></textarea></label>
+<output></output>
+<script>
+  const show = (text) => { document.querySelector("output").textContent = text; };
+  document.querySelector("input").addEventListener("change", async ({ target }) => {
+    const [file] = target.files;
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
+    show(`${file.name} ${[...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`);
+  });
+
+  /** Fills the window with a picture of noise. It can't be made smaller, so a screenshot of it is as big as they get. */
+  async function noise() {
+    const canvas = new OffscreenCanvas(innerWidth, innerHeight);
+    const pen = canvas.getContext("2d");
+    const picture = pen.createImageData(innerWidth, innerHeight);
+    const mostAtOnce = 65536;
+    for (let at = 0; at < picture.data.length; at += mostAtOnce) crypto.getRandomValues(picture.data.subarray(at, at + mostAtOnce));
+    for (let alpha = 3; alpha < picture.data.length; alpha += 4) picture.data[alpha] = 255;
+    pen.putImageData(picture, 0, 0);
+    const image = document.querySelector("img");
+    image.src = URL.createObjectURL(await canvas.convertToBlob());
+    await image.decode();
+  }
+</script>
+</html>

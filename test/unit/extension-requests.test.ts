@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MAX_OUTBOUND_FRAME_BYTES } from "../../src/transport/frames.js";
+import { inParts } from "../../src/transport/parts.js";
 
 type Binding = Record<string, unknown>;
 
@@ -178,6 +180,7 @@ interface NativeApi {
 }
 
 function nativeHarness() {
+  const heard: unknown[] = [];
   const posted: Array<Record<string, unknown>> = [];
   const stored: Record<string, unknown> = {};
   let messageListener: (message: unknown) => void = () => undefined;
@@ -199,11 +202,15 @@ function nativeHarness() {
   });
   vm.runInContext(source("sw/requests.js"), context);
   vm.runInContext(
-    `${source("sw/native.js")}\nglobalThis.api = { connect, pinTab, requestBindings, shareTab, unshareContext, activateContext };`,
+    `${source("sw/native.js")}\nglobalThis.api = { connect, pinTab, requestBindings, shareTab, unshareContext, activateContext, setMessageHandler };`,
     context,
   );
+  const api = context.api as NativeApi & { setMessageHandler(handler: (message: unknown) => void): void };
+  api.setMessageHandler((message) => heard.push(message));
   return {
-    api: context.api as NativeApi,
+    api,
+    /** Everything that isn't the answer to a request. */
+    heard,
     posted,
     stored,
     receive: (message: unknown) => messageListener(message),
@@ -275,6 +282,17 @@ describe("native pending request map", () => {
     h.disconnect();
     await expect(pending).resolves.toMatchObject({ ok: false, message: expect.stringContaining("disconnected") });
     expect(h.stored.atcDaemon).toBe(false);
+  });
+
+  it("puts a message together that came in parts, and forgets one that was cut off", async () => {
+    const h = nativeHarness();
+    await h.api.connect();
+    const command = { type: "command", id: 1, payload: { value: "x".repeat(2 * MAX_OUTBOUND_FRAME_BYTES) } };
+    const parts = inParts(command);
+    h.receive(parts[0]);
+    h.receive({ type: "daemon", connected: false });
+    for (const part of parts) h.receive(part);
+    expect(h.heard).toEqual([{ type: "daemon", connected: false }, command]);
   });
 
   it("rejects invalid local arguments without sending them", async () => {

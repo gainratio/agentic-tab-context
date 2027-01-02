@@ -12,7 +12,8 @@ import { resolvePaths } from "../../src/contracts/paths.js";
 import { doctorReport } from "../../src/daemon/doctor.js";
 import { extensionIdFromKey, extensionManifest, installNativeHost, parseExtensionIds } from "../../src/native/install.js";
 import { NativeRelay } from "../../src/native/relay.js";
-import { FrameDecoder, MAX_INBOUND_FRAME_BYTES, MAX_OUTBOUND_FRAME_BYTES, encodeFrame } from "../../src/transport/frames.js";
+import { FrameDecoder, MAX_INBOUND_FRAME_BYTES, MAX_OUTBOUND_FRAME_BYTES, OversizedFrame, encodeFrame } from "../../src/transport/frames.js";
+import { type Part, inParts } from "../../src/transport/parts.js";
 import { LineSplitter } from "../../src/transport/lines.js";
 
 let dir: string;
@@ -20,6 +21,14 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "atc-nm-"));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+/** What a browser sends for command 12 when the answer has this many bytes. */
+function hugeFrame(bytes: number): Buffer {
+  const frame = Buffer.alloc(4 + bytes, "A");
+  frame.writeUInt32LE(bytes, 0);
+  frame.write('{"type":"result","id":12,"ok":true,"result":"', 4);
+  return frame;
+}
 
 describe("frames", () => {
   it("round-trips messages split at arbitrary chunk boundaries", () => {
@@ -33,11 +42,25 @@ describe("frames", () => {
     expect(() => encodeFrame("x".repeat(MAX_OUTBOUND_FRAME_BYTES))).toThrow(RangeError);
   });
 
-  it("refuses an inbound frame header above the 16 MiB cap (S-25)", () => {
+  it("throws an inbound message above the 16 MiB cap away, and reads the ones after it (S-25)", () => {
     expect(MAX_INBOUND_FRAME_BYTES).toBe(16 * 1024 * 1024);
-    const header = Buffer.alloc(4);
-    header.writeUInt32LE(MAX_INBOUND_FRAME_BYTES + 1, 0);
-    expect(() => new FrameDecoder().push(header)).toThrow(RangeError);
+    const stream = Buffer.concat([encodeFrame({ a: 1 }), hugeFrame(MAX_INBOUND_FRAME_BYTES + 1), encodeFrame({ b: 2 })]);
+    const decoder = new FrameDecoder();
+    const out: unknown[] = [];
+    const anyChunk = 65_521;
+    for (let at = 0; at < stream.length; at += anyChunk) out.push(...decoder.push(stream.subarray(at, at + anyChunk)));
+    expect(out).toEqual([{ a: 1 }, expect.any(OversizedFrame), { b: 2 }]);
+    expect(out[1]).toMatchObject({ bytes: MAX_INBOUND_FRAME_BYTES + 1, start: expect.stringMatching(/^\{"type":"result","id":12,/) });
+  });
+
+  it("sends a message that is too big for one in parts that fit", () => {
+    const worst = { text: "\"\\é漢😀".repeat(200_000) };
+    const parts = inParts(worst);
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts) expect(() => encodeFrame(part)).not.toThrow();
+    expect(JSON.parse(parts.map((part) => (part as Part).text).join(""))).toEqual(worst);
+    expect(parts.map((part) => (part as Part).last)).toEqual([...parts.slice(1).map(() => false), true]);
+    expect(inParts({ a: 1 })).toEqual([{ a: 1 }]);
   });
 });
 
@@ -131,6 +154,21 @@ describe("NativeRelay", () => {
     expect(daemon.lines[0]).toMatchObject({ type: "hello", auth: "fixture-token" });
     expect(daemon.lines[1]).toEqual({ type: "tabs", tabs: [] });
     daemon.connections[0]?.destroy();
+    await daemon.close();
+  });
+
+  it("answers a command itself when the browser's answer is too big to read, and stays connected", async () => {
+    const socketPath = join(dir, "big.sock");
+    const daemon = await FakeDaemon.start(socketPath);
+    const relay = new NativeRelay({ writeToBrowser: () => undefined, connectToDaemon: () => createConnection(socketPath), schedule: () => undefined });
+    relay.start();
+    await until(() => daemon.connections.length === 1);
+    relay.fromBrowser(Buffer.concat([hugeFrame(MAX_INBOUND_FRAME_BYTES + 1), encodeFrame({ type: "result", id: 13, ok: true })]));
+    await until(() => daemon.lines.length === 2);
+    expect(daemon.lines).toEqual([
+      { type: "result", id: 12, ok: false, error: "ACTION_FAILED", message: expect.stringContaining("16777217 bytes") },
+      { type: "result", id: 13, ok: true },
+    ]);
     await daemon.close();
   });
 

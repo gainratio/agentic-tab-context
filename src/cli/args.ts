@@ -57,7 +57,7 @@ export const USAGE: readonly string[] = [
   "atc type <target> --value V [--context C] [--each]",
   "atc select <target> --value V [--context C] [--each]",
   "atc press <key> [--context C] [--each]   key: Enter | Escape | Tab | Space | Backspace | Delete | ArrowUp | ArrowDown | ArrowLeft | ArrowRight | Home | End | PageUp | PageDown",
-  "atc upload <file> <target> [--context C]",
+  "atc upload <file> <target> [--context C]   a shared tab takes files of up to 8 MiB",
   "atc setup   install the agentic-tab-context skill for Claude Code, Codex, and Antigravity",
   "atc doctor | status   check browser executables, live tabs, extension bridge, and daemon status",
   "atc version | --version   print CLI and daemon protocol version",

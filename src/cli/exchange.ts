@@ -7,6 +7,9 @@ import type { NoticeEnvelope, Request, RequestEnvelope, Response, ResponseEnvelo
 import { readLines, writeLine } from "../transport/lines.js";
 import type { Notice } from "../transport/notices.js";
 
+/** In the answer to a request that the daemon refused before it could read its id. */
+const NO_ID = -1;
+
 /** Raised when nothing is listening on the socket yet. */
 export class NoDaemon extends Error {}
 
@@ -34,7 +37,7 @@ function decodeLine(line: string, id: number): NoticeEnvelope | ResponseEnvelope
   } catch {
     throw new AtcError("INTERNAL", "daemon sent a response that is not valid JSON");
   }
-  if (isRecord(parsed) && parsed.id === id) {
+  if (isRecord(parsed) && (parsed.id === id || parsed.id === NO_ID)) {
     if (typeof parsed.notice === "string") return { id, notice: parsed.notice };
     if (isResponse(parsed.response)) return { id, response: parsed.response };
   }

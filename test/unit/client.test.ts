@@ -113,6 +113,12 @@ describe("sendRequest against a running daemon", () => {
     expect((await rejection(sendRequest({ method: "list", params: {} }, paths))).code).toBe("INTERNAL");
   });
 
+  it("passes on why a request was refused before the daemon could read its number", async () => {
+    const refusal = { ok: false, error: "INVALID_ARGUMENT", message: "too long" } as const;
+    await startServer((_envelope, socket) => reply(socket, -1, refusal));
+    expect(await sendRequest({ method: "list", params: {} }, paths)).toStrictEqual(refusal);
+  });
+
   it("reports INTERNAL for a non-JSON response", async () => {
     await startServer((_envelope, socket) => socket.write("not json\n"));
     expect((await rejection(sendRequest({ method: "list", params: {} }, paths))).code).toBe("INTERNAL");

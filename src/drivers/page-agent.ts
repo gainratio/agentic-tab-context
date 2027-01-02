@@ -2,7 +2,7 @@
  * Node-side access to the single in-page agent (`extension/page-agent.js`) and
  * the handling of its results.
  */
-import { readFileSync, statSync } from "node:fs";
+import { type Stats, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { AtcError, toErrorCode } from "../contracts/errors.js";
@@ -41,7 +41,9 @@ export function pageExpression(op: PageOp): string {
   return `${pageSource()}\n;JSON.stringify(globalThis.__atcAgent.run(${JSON.stringify(op)}))`;
 }
 
-const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+const MIB = 1024 * 1024;
+/** A file travels inside a message, and is held in memory on the way. */
+const MAX_UPLOAD_BYTES = 8 * MIB;
 
 const MIME: Readonly<Record<string, string>> = {
   png: "image/png",
@@ -55,13 +57,18 @@ const MIME: Readonly<Record<string, string>> = {
   csv: "text/csv",
 };
 
+function whyNotUploaded(file: Stats | undefined): string | undefined {
+  if (file === undefined) return "doesn't exist";
+  if (!file.isFile()) return "isn't a file; to upload a folder, pack it into one file first";
+  if (file.size > MAX_UPLOAD_BYTES) return `has ${file.size} bytes, and a shared tab takes files of up to ${MAX_UPLOAD_BYTES / MIB} MiB`;
+  return undefined;
+}
+
 /** Read one local file for a file-input upload, with path policy and hard size cap. */
 export function uploadOp(target: Target, path: string, env: NodeJS.ProcessEnv = process.env): PageOp {
   const safePath = assertSafeUploadPath(path, env);
-  const info = statSync(safePath);
-  if (!info.isFile() || info.size > MAX_UPLOAD_BYTES) {
-    throw new AtcError("INVALID_ARGUMENT", `upload file must be a regular file no larger than ${MAX_UPLOAD_BYTES} bytes`);
-  }
+  const problem = whyNotUploaded(statSync(safePath, { throwIfNoEntry: false }));
+  if (problem !== undefined) throw new AtcError("INVALID_ARGUMENT", `${safePath} ${problem}`);
   const name = basename(safePath);
   const extension = name.includes(".") ? name.split(".").at(-1)?.toLowerCase() : undefined;
   return {
