@@ -20,6 +20,8 @@ The CI gate also runs inside Dagger:
 dagger call quality sync
 ```
 
+CI also checks its own script in `.dagger/`: lint, types, and the tests in `.dagger/tests`.
+
 Load `extension/` as an unpacked extension at `chrome://extensions` and run
 `./install.sh` once to register the native host and the assistant skill.
 

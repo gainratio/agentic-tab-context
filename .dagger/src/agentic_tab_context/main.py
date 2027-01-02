@@ -15,11 +15,14 @@ from .constants import (
     GITLEAKS_IMAGE,
     GITLEAKS_SNAPSHOT,
     INSTALL_COMMAND,
+    MODULE_GATE_COMMAND,
     NODE_IMAGE,
     PLAYWRIGHT_INSTALL,
+    PYTHON_IMAGE,
     REPOSITORY_URL,
     SHA_LENGTH,
     SOURCE_EXCLUDES,
+    UV_IMAGE,
 )
 
 
@@ -115,10 +118,19 @@ class AgenticTabContext:
     async def _run_ci(
         self, source: dagger.Directory, commit_sha: str, header: dagger.Secret | None
     ) -> None:
+        await self._module_gate(source).sync()
         await self._quality(source).sync()
         await self._dependency_audit(source).sync()
         await self._secret_scan(source, commit_sha, header).sync()
         await self._workflow_security(source).sync()
+
+    def _module_gate(self, source: dagger.Directory) -> dagger.Container:
+        """Run this module's own gate. Its tests need the bindings only the engine generates."""
+        sdk = dag.current_module().source().directory("sdk")
+        uv = dag.container().from_(UV_IMAGE).file("/uv")
+        base = dag.container().from_(PYTHON_IMAGE).with_file("/usr/local/bin/uv", uv)
+        base = base.with_directory("/src", source).with_directory("/src/.dagger/sdk", sdk)
+        return base.with_workdir("/src/.dagger").with_exec(MODULE_GATE_COMMAND)
 
     def _playwright(self, source: dagger.Directory) -> dagger.Container:
         installed = self._dependencies(source).with_user("0:0").with_exec(PLAYWRIGHT_INSTALL)
