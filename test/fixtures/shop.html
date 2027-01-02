@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Shirt shop</title></head>
+<body>
+  <h1>Your shirts</h1>
+  <p>Done: <output id="done"></output></p>
+  <table>
+    <tr><td>Red shirt</td><td><button type="button">Delete</button></td></tr>
+    <tr><td>Blue shirt</td><td><button type="button">Delete</button></td></tr>
+  </table>
+  <button type="button">Show sizes</button>
+  <button type="button">Pay</button>
+  <button type="button">Bezahlen</button>
+  <script>
+    // Writes down what was really clicked, for example "Delete (Red shirt)".
+    addEventListener("click", ({ target }) => {
+      const row = target.closest("tr")?.cells[0].textContent;
+      document.getElementById("done").append(`${target.textContent}${row ? ` (${row})` : ""};`);
+    });
+  </script>
+</body>
+</html>
