@@ -39,8 +39,9 @@ You never have to start `atc` yourself; the extension starts it. If you stopped 
    as no. (New in 0.6.0.)
 
 <img src="images/extension-popup.png" width="320" alt="The extension's popup. It says Connected to atc and shows the tab Garden Shop settings. Below are the buttons Let my assistant use this tab and Open shared tabs, the Keep this tab signed in box, and the message: Bound. Your assistant can now use this tab.">
+<img src="images/question.png" width="320" alt="The box before a risky click. It says: Your assistant wants to click Delete. In the row: 1042 Ben Sample 2 rose bushes. On the page: Garden Shop orders. Website: garden-shop.example. This can remove something for good. Below are the buttons Don't allow and Allow once, and the line: No answer within a minute counts as no.">
 
-*The extension's popup, shown with a demo page. You pick the page here; the conversation stays in your coding assistant.*
+*First the popup where you share a tab, then the box that asks you before a risky click. The shop and the names are made up. You do both here; the conversation stays in your coding assistant.*
 
 Things you can ask:
 
