@@ -11,7 +11,7 @@ import { assertShared, stopSharing } from "./shared.js";
 
 /** A handler that needs the person's yes returns `{ question }`; `allowed` is the id of the one they said yes to. */
 const HANDLERS = {
-  navigate: (tabId, p, allowed) => go(tabId, p, allowed, () => chrome.tabs.update(tabId, { url: String(p.url) })),
+  navigate: (tabId, p, allowed) => go(tabId, p, allowed, () => chrome.tabs.update(tabId, { url: p.url })),
   back: (tabId, p, allowed) => go(tabId, p, allowed, () => chrome.tabs.goBack(tabId)),
   forward: (tabId, p, allowed) => go(tabId, p, allowed, () => chrome.tabs.goForward(tabId)),
   reload: (tabId, p, allowed) => go(tabId, p, allowed, () => chrome.tabs.reload(tabId)),

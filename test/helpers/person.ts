@@ -29,6 +29,11 @@ export class Surface {
       this.waiting.get(reply.id)?.(reply);
       this.waiting.delete(reply.id);
     });
+    cdp.on("Target.detachedFromTarget", (event) => {
+      if (event.sessionId !== sessionId) return;
+      for (const giveUp of this.waiting.values()) giveUp({}); // It closed before it could reply.
+      this.waiting.clear();
+    });
   }
 
   private async send(method: string, params: Record<string, unknown> = {}): Promise<Reply> {
@@ -44,8 +49,8 @@ export class Surface {
   }
 
   /** Everything the person can read there now. */
-  text(): Promise<string> {
-    return this.evaluate("document.body.innerText");
+  async text(): Promise<string> {
+    return (await this.evaluate<string | undefined>("document.body?.innerText")) ?? "";
   }
 
   async waitFor(text: string): Promise<string> {
@@ -89,11 +94,15 @@ export class Person {
 
   /** The open popup or side panel whose address ends with `page`, or null if there is none right now. */
   async surface(page: string): Promise<Surface | null> {
+    const targetId = await this.target(page);
+    if (targetId === undefined) return null;
+    const attached = await this.cdp.send("Target.attachToTarget", { targetId, flatten: false }).catch(() => undefined); // Just closing.
+    return attached === undefined ? null : new Surface(this.cdp, attached.sessionId);
+  }
+
+  private async target(page: string): Promise<string | undefined> {
     const { targetInfos } = await this.cdp.send("Target.getTargets", { filter: [{}] });
-    const target = targetInfos.find((info) => info.url.endsWith(page) && !this.isTab(info.url));
-    if (target === undefined) return null;
-    const { sessionId } = await this.cdp.send("Target.attachToTarget", { targetId: target.targetId, flatten: false });
-    return new Surface(this.cdp, sessionId);
+    return targetInfos.find((info) => info.url.endsWith(page) && !this.isTab(info.url))?.targetId;
   }
 
   private isTab(url: string): boolean {
@@ -118,6 +127,7 @@ export class Person {
     for (const label of ["Let my assistant use this tab", ...more]) await popup.click(label);
     await popup.waitFor("Your assistant can now use this tab");
     await popup.close();
+    await eventually(() => this.target("popup/popup.html"), (left) => left === undefined);
   }
 
   /** The box that asks the person, in the popup that the extension opened by itself. */

@@ -16,19 +16,37 @@ const REFUSED = {
   declined: 'the person chose "Don\'t allow", so nothing was done; don\'t ask again unless they want it',
   unanswered: "nobody answered within a minute, so nothing was done",
   changed: "the page changed before the person answered, so nothing was done; look at the page again first",
-  outdated: "the person has to allow this, and this atc is too old to wait for them, so nothing was done; update atc",
+  outdated: "the person has to allow this, and this atc is too old to wait for them, so nothing was done; update it: npm install -g agentic-tab-context",
+  busy: "the person is being asked about something in this tab, so nothing else was done there; wait for that answer",
 };
 
 /** Questions nobody has answered yet, oldest first. */
 const waiting = new Map();
+/** Tabs with such a question. Nothing else happens there meanwhile, so the yes is for what the person sees. */
+const held = new Set();
 
 /** Run a command. If it stops with a question, ask the person, and run it again only after their yes. */
 export async function withApproval(command, run) {
+  assertNotHeld(command);
   const first = await run();
   if (!first?.question) return first;
-  const verdict = command.protocol >= WAITS_SINCE_PROTOCOL ? await ask(command, first.question) : "outdated";
+  assertNotHeld(command);
+  held.add(command.tabId);
+  try {
+    return await onlyAfterYes(command, first.question, run);
+  } finally {
+    held.delete(command.tabId);
+  }
+}
+
+function assertNotHeld({ tabId, action }) {
+  if (held.has(tabId) && action !== "unwatch") throw new Refusal("NOT_APPROVED", REFUSED.busy);
+}
+
+async function onlyAfterYes(command, question, run) {
+  const verdict = command.protocol >= WAITS_SINCE_PROTOCOL ? await ask(command, question) : "outdated";
   if (verdict !== "allowed") throw new Refusal("NOT_APPROVED", REFUSED[verdict]);
-  const second = await run(first.question.id);
+  const second = await run(question.id);
   if (second?.question) throw new Refusal("NOT_APPROVED", REFUSED.changed);
   return { ...second, approved: true };
 }

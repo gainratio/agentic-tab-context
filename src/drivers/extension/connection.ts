@@ -13,11 +13,16 @@ import type { LiveTab } from "../../contracts/types.js";
 import { MAX_INBOUND_FRAME_BYTES } from "../../transport/frames.js";
 import { readLines, writeLine } from "../../transport/lines.js";
 import { type Notice, currentNotice } from "../../transport/notices.js";
+import type { PageOp } from "../page-agent.js";
 import { parseExtensionMessage } from "./messages.js";
 
 /** Bounded 16 MiB cap on one extension-to-host message (S-25). */
 export const MAX_EXTENSION_LINE_BYTES = MAX_INBOUND_FRAME_BYTES;
 const BROWSER_NAMES: Readonly<Record<ExtensionBrowser, string>> = { chrome: "Chrome", chromium: "Chromium", brave: "Brave", edge: "Edge", firefox: "Firefox" };
+/** Since this version the extension asks the person before a risky action. An older one would just do it. */
+const ASKS_SINCE_PROTOCOL = 3;
+/** Commands and page steps that change nothing on the page. */
+const READS: ReadonlySet<unknown> = new Set(["location", "screenshot", "watch", "unwatch", "keepalive", "inspect", "logs", "signature"]);
 
 interface Pending {
   action: ExtensionAction;
@@ -64,6 +69,7 @@ export class ExtensionConnection {
   }
 
   dispatch(rawTabId: number, action: ExtensionAction, payload: Record<string, unknown>): Promise<unknown> {
+    if (this.protocol < ASKS_SINCE_PROTOCOL && !READS.has(stepOf(action, payload))) return Promise.reject(this.tooOld());
     const id = this.nextId++;
     const command: ExtensionCommand = {
       type: "command", protocol: EXTENSION_PROTOCOL_VERSION, id, tabId: rawTabId, action,
@@ -73,6 +79,12 @@ export class ExtensionConnection {
       this.pending.set(id, { action, resolve, reject, timer: this.deadline(id, EXTENSION_COMMAND_TIMEOUT_MS), notice: currentNotice() });
       writeLine(this.socket, command);
     });
+  }
+
+  private tooOld(): AtcError {
+    const message = `the Tab Context extension in ${BROWSER_NAMES[this.browser]} is older than this atc and can't ask the person first, so atc only reads there; ` +
+      "ask them to update the extension: open the browser's extensions page, turn on Developer mode and click Update";
+    return new AtcError("UNSUPPORTED_ACTION", message);
   }
 
   private receive(line: string): void {
@@ -159,6 +171,10 @@ export class ExtensionConnection {
       this.settle(id, ({ reject }) => reject(new AtcError("ACTION_FAILED", "browser extension disconnected mid-command")));
     }
   }
+}
+
+function stepOf(action: ExtensionAction, payload: Record<string, unknown>): unknown {
+  return action === "page" ? (payload.op as PageOp | undefined)?.op : action;
 }
 
 /** What the popup and the side panel can ask for. */

@@ -59,6 +59,17 @@ describe("a click that can't be undone", () => {
     expect(await done()).toBe("");
   });
 
+  it("asks about any button beside a card number, whatever it says", async () => {
+    await page.goto(`${fixtures.baseUrl}/checkout.html`);
+    const running = click("Weiter");
+    const box = await world.person.asked();
+    expect(await box.text()).toContain("This page takes payments");
+    await box.click("Don't allow");
+    expect((await running).json).toMatchObject({ ok: false, error: "NOT_APPROVED" });
+    expect(await done()).toBe("");
+    await page.goto(`${fixtures.baseUrl}/shop.html`);
+  });
+
   it("doesn't ask about a harmless button", async () => {
     expect((await click("Show sizes")).json).toMatchObject({ ok: true, matched: 1 });
     expect(await done()).toBe("Show sizes;");

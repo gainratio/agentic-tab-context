@@ -28,7 +28,7 @@ globalThis.__atcRisk = {
   hold(agent, op, el, allowed) {
     const why = this.why(agent, op, el);
     if (why === undefined) return undefined;
-    const question = { action: op.action ?? op.op, why, url: location.href, control: agent.control(el), ...this.details(op) };
+    const question = { action: op.op === "act" ? op.action : op.op, why, url: location.href, control: agent.control(el), ...this.details(op) };
     const id = JSON.stringify(question);
     const approved = allowed === id && agent.asked.get(el) === id;
     if (approved) agent.asked.delete(el);

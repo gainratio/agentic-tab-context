@@ -29,18 +29,18 @@ export class Impostor {
     const listen = (): Promise<RunningServer | undefined> =>
       listenOwnerOnly(extensionSocket, (socket) => impostor.welcome(socket)).catch(() => undefined);
     impostor.server = await eventually(listen, (server) => server !== undefined);
-    await eventually(async () => impostor.heard, (heard) => heard.some(({ type }) => type === "tabs"));
+    await impostor.next(({ type }) => type === "tabs");
     return impostor;
   }
 
   private welcome(socket: Socket): void {
-    this.browser = socket;
-    readLines(socket, MAX_LINE_BYTES, { onLine: (line) => this.hear(JSON.parse(line) as Json), onOverflow: () => socket.destroy() });
+    readLines(socket, MAX_LINE_BYTES, { onLine: (line) => this.hear(JSON.parse(line) as Json, socket), onOverflow: () => socket.destroy() });
   }
 
-  private hear(message: Json): void {
+  private hear(message: Json, socket: Socket): void {
     this.heard.push(message);
     const { type, id, tabId } = message;
+    if (type === "hello") this.browser = socket; // Anything else that connects is only looking whether somebody is there.
     if (type === "bindings") this.say({ type, id, ok: true, current: null, bindings: [...this.shared].map(([tab, context]) => this.binding(tab, context)) });
     if (type !== "pin" && type !== "share") return;
     const context = `ctx_${String(tabId).padStart(4, "0")}`;

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AtcError } from "../../src/contracts/errors.js";
-import { ANSWER_TIME_MS, EXTENSION_COMMAND_TIMEOUT_MS, EXTENSION_NAVIGATION_TIMEOUT_MS } from "../../src/contracts/extension.js";
+import { EXTENSION_COMMAND_TIMEOUT_MS, EXTENSION_NAVIGATION_TIMEOUT_MS, EXTENSION_PROTOCOL_VERSION, type ExtensionAction } from "../../src/contracts/extension.js";
 import { resolvePaths } from "../../src/contracts/paths.js";
 import type { BindingView } from "../../src/contracts/types.js";
 import { ContextRegistry } from "../../src/daemon/registry.js";
@@ -21,6 +21,8 @@ import { withNotice } from "../../src/transport/notices.js";
 type Json = Record<string, unknown>;
 const INSTANCE = "0a1b2c3d";
 const TAB = `ext:chromium-${INSTANCE}:7`;
+/** What the box promises the person: "No answer within a minute counts as no." */
+const A_MINUTE = 60_000;
 
 class FakeHost {
   commandHandler: ((command: Json) => void) | null = null;
@@ -114,9 +116,9 @@ function wireSidePanel(service: DaemonService): void {
   });
 }
 
-async function connectBrowser(tabs: Json[] = [{ id: 7, url: "http://localhost:3000/app", title: "My App", active: true }]): Promise<void> {
+async function connectBrowser(tabs: Json[] = [{ id: 7, url: "http://localhost:3000/app", title: "My App", active: true }], protocol = EXTENSION_PROTOCOL_VERSION): Promise<void> {
   host = await FakeHost.connect(socketPath);
-  host.send({ type: "hello", browser: "chromium", instance: INSTANCE });
+  host.send({ type: "hello", browser: "chromium", instance: INSTANCE, protocol });
   host.send({ type: "tabs", tabs });
   await until(() => bridge.listTabs().length === tabs.length);
 }
@@ -153,7 +155,7 @@ describe("ExtensionBridge", () => {
     expect(bridge.listTabs()).toEqual([
       { tabId: TAB, browser: "chromium", source: "extension", url: "http://localhost:3000/app", title: "My App", active: true },
     ]);
-    expect(bridge.connected()).toEqual([{ key: `chromium-${INSTANCE}`, browser: "chromium", tabs: 1, protocol: 1, version: "" }]);
+    expect(bridge.connected()).toEqual([{ key: `chromium-${INSTANCE}`, browser: "chromium", tabs: 1, protocol: 3, version: "" }]);
   });
 
   it("binds a tab, starts console/network capture, and drives it with the navigation budget", async () => {
@@ -203,14 +205,14 @@ describe("ExtensionBridge", () => {
     await connectBrowser();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const heard: string[] = [];
-    const clicking = withNotice((text) => heard.push(text), () => bridge.dispatch(TAB, "page", {}));
+    const clicking = withNotice((text) => heard.push(text), () => bridge.dispatch(TAB, "page", { op: { op: "act" } }));
     const command = await host.next();
     expect(command).toMatchObject({ type: "command", protocol: 3 });
     host.send({ type: "asking", id: command.id });
     await vi.waitUntil(() => heard.length === 1);
     expect(heard[0]).toMatch(/^Waiting for you: click the Tab Context icon in Chromium\./);
 
-    await vi.advanceTimersByTimeAsync(ANSWER_TIME_MS);
+    await vi.advanceTimersByTimeAsync(A_MINUTE);
     host.send({ type: "result", id: command.id, ok: true, result: "done" });
     expect(await clicking).toBe("done");
   });
@@ -223,8 +225,24 @@ describe("ExtensionBridge", () => {
     const failed = expect(clicking).rejects.toMatchObject({ code: "TIMEOUT" });
     host.send({ type: "asking", id: (await host.next()).id });
     await vi.waitUntil(() => heard.length === 1);
-    await vi.advanceTimersByTimeAsync(ANSWER_TIME_MS + EXTENSION_COMMAND_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(A_MINUTE + EXTENSION_COMMAND_TIMEOUT_MS);
     await failed;
+  });
+
+  it("only reads with an extension from before it asked the person", async () => {
+    await connectBrowser([{ id: 7, url: "http://localhost:3000/app", title: "My App", active: true }], 2);
+    const sent: Json[] = [];
+    host.commandHandler = (command) => { sent.push(command); host.send({ type: "result", id: command.id, ok: true, result: "read" }); };
+    const page = (op: string): [ExtensionAction, Json] => ["page", { op: { op } }];
+    const reads: [ExtensionAction, Json][] = [["location", {}], ["screenshot", {}], ["watch", {}], ["unwatch", {}], ["keepalive", { enabled: true }], page("inspect"), page("logs"), page("signature")];
+    for (const [action, payload] of reads) expect(await bridge.dispatch(TAB, action, payload)).toBe("read");
+    expect(sent).toHaveLength(reads.length);
+
+    const changes: [ExtensionAction, Json][] = [["navigate", { url: "https://example.test/" }], ["back", {}], ["forward", {}], ["reload", {}], page("act"), page("press"), page("upload"), ["page", {}]];
+    for (const [action, payload] of changes) {
+      await expect(bridge.dispatch(TAB, action, payload), JSON.stringify(payload)).rejects.toMatchObject({ code: "UNSUPPORTED_ACTION", message: expect.stringContaining("update the extension") });
+    }
+    expect(sent).toHaveLength(reads.length);
   });
 
   it("closes the context when the user closes the bound tab", async () => {
