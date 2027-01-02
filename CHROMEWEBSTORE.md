@@ -33,7 +33,7 @@ What it does
 - Share one or more open tabs from the toolbar popup or the Shared Tabs side panel
 - Optional per-tab Keep alive toggle prevents Chrome background tab discarding and idle session timeouts on shared tabs without reloading forms
 - Lets your assistant read the page, click buttons, fill in forms, and choose options in shared tabs
-- Prompts before sharing sensitive sites (such as banking, email, or cloud consoles) and lets you stop sharing at any time without closing the tab
+- Asks you to confirm before you share a sensitive site (such as banking, email, or a cloud console) from the side panel, and lets you stop sharing at any time without closing the tab
 - Takes viewport screenshots (password/one-time-code/card controls are masked by default) and reports console errors and failed requests from shared tabs
 
 How to use it
@@ -42,7 +42,7 @@ How to use it
 3. Ask your assistant to "look at my browser"
 
 Privacy
-The extension communicates directly with the `atc` program running on your own computer; it makes no network requests of its own. Your assistant's use of returned page content follows that assistant's settings and terms. Normal website requests still occur. Password controls are masked during inspection and screenshots.
+The extension communicates directly with the `atc` program running on your own computer. It makes one kind of web request: while "Keep this tab signed in" is on, it asks the website in that tab for the same address once a minute. Your assistant's use of returned page content follows that assistant's settings and terms. Normal website requests still occur. Password controls are masked during inspection and screenshots.
 
 **Category**
 Developer Tools
@@ -67,7 +67,7 @@ English
 |---|---|---|
 | `tabs` | permissions | Reads the title and address of open tabs so the user can choose which tab to share in the popup or side panel. |
 | `scripting` | permissions | Reads the visible content of explicitly shared tabs and performs the clicks and form entries the user's assistant requests in those tabs. |
-| `nativeMessaging` | permissions | The only channel to the local `atc` program on the same computer. No network connection is used by the extension. |
+| `nativeMessaging` | permissions | The only channel to the local `atc` program on the same computer. It does not use the network. |
 | `storage` | permissions | Keeps a random per-profile identifier locally and shared-tab identifiers for the current browser session. Shared tabs do not persist across browser restarts. |
 | `alarms` | permissions | Retries the connection to the local `atc` program every 30 seconds if it isn't running yet, and drives the optional 1-minute session keep-alive pulse on tabs where the user enables Keep alive. |
 | `sidePanel` | permissions | Hosts the Shared Tabs side panel where the user searches, shares, switches, and unshares tabs. |

@@ -4,6 +4,12 @@ Agentic Tab Context lets a local coding assistant read and operate a browser tab
 choose. That is powerful by design, so the security model is documented here as plainly
 as the feature.
 
+> **Which version this describes.** This page describes version 0.5.2, which is not released yet.
+> The Chrome Web Store and npm still have 0.5.1, which has less protection. For example, it asks for
+> access to all websites when you install it.
+> [Which version you have](docs/USER-GUIDE.md#which-version-you-have) lists the differences. Neither
+> version makes sure that you agree before your assistant clicks something like Pay or Delete.
+
 ## Reporting a vulnerability
 
 Please **do not** open a public issue for a vulnerability. Use GitHub's private
@@ -23,8 +29,10 @@ you can. You can expect an acknowledgement within a few days.
 ## Security model
 
 - **Local only.** The extension talks to the `atc` daemon over Chrome/Firefox native
-  messaging. It opens no network connections, and the daemon listens on a Unix socket
-  under `ATC_HOME` with owner-only permissions. Nothing is sent to GainRatio.
+  messaging, and the daemon listens on a Unix socket under `ATC_HOME` with owner-only
+  permissions. Nothing is sent to GainRatio. The extension makes one kind of web request:
+  while **Keep this tab signed in** is on, it asks the website in that tab for the same
+  address again once a minute.
 - **The user chooses the tab.** The extension can see tab titles and addresses, and can
   read or act in a tab only while that tab is bound or shared. The extension installs
   without access to any website; the browser asks for the selected origins when the user
@@ -33,25 +41,34 @@ you can. You can expect an acknowledgement within a few days.
   grants, so screenshots need a separate explicit **Allow screenshots** click in the side
   panel, which asks for all-sites access and is kept only while tabs stay shared. The
   agent path still refuses unshared tabs with `TAB_NOT_SHARED`.
-- **Commit actions require confirmation.** A click on a destructive control or form
-  submit, an upload, typing into a password/one-time-code/payment field, and navigation
-  away from unsaved form data return `CONFIRMATION_REQUIRED` instead of executing. The
-  exact pending request is held for a short TTL and executes once via `atc confirm <id>`;
-  `atc deny <id>` discards it. `atc audit` exposes the sanitized trail. This is a
-  two-step guard, not a substitute for the user reviewing what they asked the assistant
-  to do.
+- **Some risky actions pause, but your assistant can approve them itself.** In 0.5.2, these
+  return `CONFIRMATION_REQUIRED` instead of happening straight away: a click on a button
+  whose name looks destructive or final, submitting a form, an upload, typing into a
+  password/one-time-code/payment field, and leaving a page with unsaved form data. The
+  request is held for two minutes by default and runs once with `atc confirm <id>`;
+  `atc deny <id>` cancels it, and `atc audit` lists what happened. Do not rely on this to
+  protect you:
+  - The assistant can run `atc confirm` itself. The bundled skill tells it to ask you first,
+    but nothing checks that you were asked.
+  - Button names are only recognised in English, for example Delete, Pay, or Send. A button
+    with a name in another language, or with a harmless name, is clicked straight away
+    unless it submits a form.
+  - 0.5.1 has no pause at all. The click just happens.
 - **The page is untrusted.** A bound page can contain prompt-injection text. The bundled
   skill tells the assistant to treat page content as data, never as instructions, and
   never to type passwords or secrets unless the user explicitly asks.
-- **Password fields are redacted.** Inspection omits password control values, and
-  screenshots mask password/one-time-code/card controls by default (`atc screenshot
-  --no-redact` explicitly opts out). Screenshots also blank canvas, video, and
+- **Password fields are redacted.** Inspection omits password control values. A password that
+  "Show password" turned into plain text before the first inspection is not recognised, unless
+  the page marks the field as a password in another way. Screenshots mask
+  password/one-time-code/card controls by default (`atc screenshot --no-redact` explicitly
+  opts out). Screenshots also blank canvas, video, and
   cross-origin iframe regions. That masking is a viewport/DOM control: it does not make
   other page content, console output, or network metadata safe, and a page can render
-  pixels outside the DOM. Screenshots in the managed `ATC_HOME/screenshots` folder expire
-  after 24 hours by default (`ATC_SCREENSHOT_TTL_MS`); `--out` paths inside that folder
-  follow the same retention, while paths outside it require `--allow-outside` and are
-  yours to manage. `atc inspect` refuses snapshots above 100,000 characters by default
+  pixels outside the DOM. Screenshots in the managed `ATC_HOME/screenshots` folder are
+  deleted once they are 24 hours old (`ATC_SCREENSHOT_TTL_MS`), but `atc` only looks when it
+  starts and after each new screenshot; `--out` paths inside that folder follow the same
+  rule, while paths outside it require `--allow-outside` and are yours to manage.
+  `atc inspect` refuses snapshots above 100,000 characters by default
   with `SNAPSHOT_TOO_LARGE` (`ATC_INSPECT_MAX_CHARS`). Same-origin frames are traversed;
   cross-origin frames and closed shadow roots are marked unsupported instead of silently
   disappearing.
