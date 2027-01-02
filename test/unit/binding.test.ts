@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AtcError } from "../../src/contracts/errors.js";
 import { resolvePaths } from "../../src/contracts/paths.js";
-import type { BrowserSession, LiveTab } from "../../src/contracts/types.js";
+import type { BindOptions, BrowserSession, LiveTab } from "../../src/contracts/types.js";
 import { ContextRegistry } from "../../src/daemon/registry.js";
 import { DaemonService } from "../../src/daemon/service.js";
 import { filterTabs, selectTabToBind } from "../../src/daemon/tabs.js";
@@ -47,25 +47,30 @@ describe("filterTabs & selectTabToBind", () => {
     expect(filterTabs(TABS, { tab: "macos:safari:1:2" })).toHaveLength(1);
   });
 
-  it("picks the single match, else an exact match, else the extension's active tab", () => {
+  const refusal = (tabs: readonly LiveTab[], filter: BindOptions): AtcError => {
+    try {
+      throw new Error(`picked ${selectTabToBind(tabs, filter).title}`);
+    } catch (error) {
+      return error as AtcError;
+    }
+  };
+
+  it("picks the only match, else the only one that is called exactly that", () => {
     expect(selectTabToBind(TABS, { query: "AlmaMesh" }).tabId).toBe("macos:safari:1:2");
     expect(selectTabToBind(TABS, { query: "http://localhost:5183/" }).tabId).toBe("macos:safari:1:2");
-    expect(selectTabToBind(TABS, { query: "localhost" }).tabId).toBe("ext:chrome-0a1b2c3d:101");
   });
 
-  it("never guesses: no match is TARGET_NOT_FOUND, a tie returns the candidates", () => {
-    expect(() => selectTabToBind(TABS, { query: "nope" })).toThrow(AtcError);
-    const inactive = TABS.map((tab) => ({ ...tab, active: false }));
-    const failure = (() => {
-      try {
-        selectTabToBind(inactive, { query: "localhost" });
-      } catch (error) {
-        return error as AtcError;
-      }
-      return undefined;
-    })();
-    expect(failure).toMatchObject({ code: "AMBIGUOUS_TARGET", details: { matched: 3 } });
-    expect((failure?.details.candidates as LiveTab[]).map((t) => t.tabId)).toHaveLength(3);
+  it("picks the tab in front when nothing else says which one is meant", () => {
+    expect(selectTabToBind(TABS, {}).tabId).toBe("ext:chrome-0a1b2c3d:101");
+    expect(selectTabToBind(TABS, { query: "localhost", browser: "chrome", active: true }).tabId).toBe("ext:chrome-0a1b2c3d:101");
+  });
+
+  it("never guesses: no match is TARGET_NOT_FOUND, several return the candidates, also when one is in front", () => {
+    expect(refusal(TABS, { query: "nope" })).toMatchObject({ code: "TARGET_NOT_FOUND", details: { matched: 0 } });
+    for (const filter of [{ query: "localhost" }, { url: "localhost" }]) {
+      expect(refusal(TABS, filter)).toMatchObject({ code: "AMBIGUOUS_TARGET", details: { matched: 3, candidates: [...TABS] } });
+    }
+    expect(refusal(TABS.map((tab) => ({ ...tab, active: false })), {})).toMatchObject({ code: "AMBIGUOUS_TARGET" });
   });
 });
 
@@ -101,6 +106,22 @@ describe("binding a shared tab through the daemon", () => {
     });
     expect(live.bound).toEqual([AML]);
     expect(await service.handle({ method: "inspect", params: {} })).toMatchObject({ ok: true, context: "ctx_0010" });
+  });
+
+  it("says to name it in every command, but only while there are others", async () => {
+    await service.shareFromExtension(AML);
+    const bind = { method: "bind", params: { tab: AML } } as const;
+    expect(await service.handle(bind)).not.toHaveProperty("next");
+    await service.handle({ method: "open", params: { browser: "chromium" } });
+    expect(await service.handle(bind)).toMatchObject({ ok: true, next: expect.stringContaining("--context ctx_0010") });
+  });
+
+  it("refuses `open extension` when two browsers each have a tab in front", async () => {
+    const extension = new FakeLiveDriver([{ ...AML_TAB, active: true }, { ...AML_TAB, tabId: "ext:edge-0e0e0e0e:7", browser: "edge", active: true }]);
+    const paths = resolvePaths({ ATC_HOME: home });
+    service = new DaemonService({ registry: new ContextRegistry({ statePath: paths.state }), paths, env: {}, extensionDriver: extension, driverFactory: (b) => new FakeDriver(b) });
+    for (const { tabId } of await extension.listTabs()) await service.shareFromExtension(tabId);
+    expect(await service.handle({ method: "open", params: { browser: "extension" } })).toMatchObject({ ok: false, error: "AMBIGUOUS_TARGET", matched: 2 });
   });
 
   it("does not identify an extension tab by an unrelated managed context's URL", async () => {

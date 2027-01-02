@@ -22,9 +22,10 @@ import type { DriverOptions } from "../index.js";
 import { pageExpression, toPageState } from "../page-agent.js";
 import { type Step, personAllows, plainKey, riskRule } from "./approval.js";
 import { observePlaywrightAction } from "./observe.js";
-import { describeTarget, resolveTarget } from "../target.js";
+import { describeTarget } from "../target.js";
 import type { ManagedBrowser } from "./executables.js";
 import { ACTION_TIMEOUT_MS, type FailureContext, NAVIGATION_TIMEOUT_MS, guard, navFailure, navigation, selectOption, toAtcError } from "./helpers.js";
+import { findTarget } from "./locate.js";
 import { claimProfile, releaseProfile } from "./locks.js";
 import { validateSinceSeq } from "./logs.js";
 import { ManagedTabs } from "./managed-tabs.js";
@@ -117,9 +118,9 @@ export class PlaywrightDriver implements BrowserDriver {
   press(session: BrowserSession, key: string): Promise<ActionResult> {
     const state = this.live(session);
     return observePlaywrightAction(state.page, () => guard(state, { action: "press", code: "ACTION_FAILED" }, async () => {
-      const { approved } = await personAllows(state, state.page.locator(":root"), { op: "press", key: plainKey(key) });
+      const approval = await personAllows(state, state.page, { op: "press", key: plainKey(key) });
       await state.page.keyboard.press(key);
-      return { matched: 1, ...(approved && { approved }) };
+      return { matched: 1, ...approval };
     }));
   }
 
@@ -179,7 +180,7 @@ export class PlaywrightDriver implements BrowserDriver {
 
   private async leave(state: SessionState, failure: FailureContext, go: () => Promise<unknown>, to?: string): Promise<void> {
     await navigation(state, state.page, failure, async () => {
-      await personAllows(state, state.page.locator(":root"), { op: "leave", ...(to !== undefined && { to }) });
+      await personAllows(state, state.page, { op: "leave", ...(to !== undefined && { to }) });
       await go();
     });
   }
@@ -188,9 +189,10 @@ export class PlaywrightDriver implements BrowserDriver {
     const state = this.live(session);
     const scoped: FailureContext = { ...failure, action: `${failure.action} ${describeTarget(target)}` };
     return observePlaywrightAction(state.page, () => guard(state, scoped, async () => {
-      const { element, approved } = await personAllows(state, await resolveTarget(state.page, target), step);
-      await perform(element);
-      return { matched: 1, ...(approved && { approved }) };
+      const element = await findTarget(state.page, target);
+      const approval = await personAllows(state, element, step);
+      await perform(element); // The very element the person was asked about, also if the page has changed since.
+      return { matched: 1, ...approval };
     }));
   }
 }

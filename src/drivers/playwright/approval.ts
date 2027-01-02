@@ -7,7 +7,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Dialog, type ElementHandle, type Locator, type Page, selectors } from "playwright-core";
+import { type Dialog, type ElementHandle, type Page, selectors } from "playwright-core";
 import { AtcError } from "../../contracts/errors.js";
 import { ANSWER_TIME_MS } from "../../contracts/extension.js";
 import type { OpenOptions } from "../../contracts/types.js";
@@ -31,35 +31,31 @@ export type Step =
   | { op: "upload"; files: ReadonlyArray<{ name: string }> }
   | { op: "leave"; to?: string };
 
-/** Finds the element it is given, unless the step is risky and the rule or the person says no. */
+/** Finds the element it is used on, unless the step is risky and the rule or the person says no. */
 const ENGINE = "atcstep";
 const ENGINE_SOURCE = `(() => {
   ${pageSource()}
   ${readFileSync(join(EXTENSION_DIR, "question", "question-words.js"), "utf8")}
-  return { queryAll(element, body) {
+  return { queryAll(root, body) {
     const { step, rule } = JSON.parse(body);
     const agent = globalThis.__atcAgent;
-    const question = rule === "allow" ? undefined : __atcRisk.question(agent, step, step.op === "press" ? agent.focused() : element);
+    const question = __atcRisk.question(agent, step, step.op === "press" ? agent.focused() : root);
     const yes = question === undefined || (rule === "ask" && confirm(ATCQuestionWords.text({ ...question, title: document.title })));
-    return yes ? [element] : [];
+    return yes ? [root.documentElement ?? root] : [];
   } };
 })()`;
 await selectors.register(ENGINE, { content: ENGINE_SOURCE }, { contentScript: true });
 
-export interface Allowed {
-  /** The very element the person was asked about, also if the page has changed since. */
-  element: ElementHandle<Element>;
-  approved?: true;
-}
-
-/** Resolves when `step` may happen on the element that `scope` finds; otherwise throws NOT_APPROVED. */
-export async function personAllows(state: SessionState, scope: Locator, step: Step): Promise<Allowed> {
-  const find = async (rule: RiskRule): Promise<ElementHandle<Element> | undefined> =>
-    (await scope.locator(`${ENGINE}=${JSON.stringify({ step, rule })}`).elementHandles())[0] as ElementHandle<Element> | undefined;
-  const harmless = await find(state.riskRule === "allow" ? "allow" : "refuse");
-  if (harmless !== undefined) return { element: harmless };
+/**
+ * Resolves once `step` may happen on this element, or on the page as a whole; otherwise throws
+ * NOT_APPROVED. Says `approved` when the person was asked.
+ */
+export async function personAllows(state: SessionState, where: ElementHandle<Element> | Page, step: Step): Promise<{ approved?: true }> {
+  const passes = async (rule: RiskRule): Promise<boolean> => (await where.$$(`${ENGINE}=${JSON.stringify({ step, rule })}`)).length > 0;
+  if (state.riskRule === "allow" || (await passes("refuse"))) return {};
   if (state.riskRule === "refuse") throw new AtcError("NOT_APPROVED", HIDDEN);
-  return { element: await ask(state, () => find("ask")), approved: true };
+  await ask(state, () => passes("ask"));
+  return { approved: true };
 }
 
 const HIDDEN = "a person has to allow this, and nobody can see a hidden window, so nothing was done; " +
@@ -67,16 +63,15 @@ const HIDDEN = "a person has to allow this, and nobody can see a hidden window, 
 const DECLINED = 'the person chose "Cancel", so nothing was done; don\'t ask again unless they want it';
 const UNANSWERED = "nobody answered within a minute, so nothing was done";
 
-async function ask<T>({ page }: SessionState, open: () => Promise<T | undefined>): Promise<T> {
+async function ask({ page }: SessionState, open: () => Promise<boolean>): Promise<void> {
   await page.bringToFront();
   currentNotice()?.("Waiting for you: answer the box in the browser window that atc opened.");
   const { allowed, late } = await answerInTime(page, open);
-  if (allowed === undefined) throw new AtcError("NOT_APPROVED", late ? UNANSWERED : DECLINED);
-  return allowed;
+  if (!allowed) throw new AtcError("NOT_APPROVED", late ? UNANSWERED : DECLINED);
 }
 
 /** Leaves the dialog that `open` raises to the person, and closes it as a no when their time is up. */
-async function answerInTime<T>(page: Page, open: () => Promise<T | undefined>): Promise<{ allowed: T | undefined; late: boolean }> {
+async function answerInTime(page: Page, open: () => Promise<boolean>): Promise<{ allowed: boolean; late: boolean }> {
   let late = false;
   let timer: NodeJS.Timeout | undefined;
   const leaveToPerson = (dialog: Dialog): void => {

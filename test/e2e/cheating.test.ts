@@ -142,6 +142,7 @@ describe("a program in atc's place", () => {
   let impostor: Impostor;
   let tab: number;
   const delete_ = { op: "act", action: "click", label: "Delete", target: { kind: "role", role: "button", name: "Delete", nth: 0 } };
+  const UNKNOWN = { result: { ok: false, error: "INVALID_ARGUMENT" } };
 
   beforeAll(async () => {
     impostor = await Impostor.replace(world);
@@ -161,7 +162,8 @@ describe("a program in atc's place", () => {
   it("can't bring the answer along", async () => {
     await shareWithImpostor();
     const claims = { allowed: true, approved: true, confirmed: true };
-    const running = impostor.command(tab, "page", { op: { ...delete_, ...claims }, ...claims }, claims);
+    expect(await impostor.command(tab, "page", { op: { ...delete_, ...claims } })).toMatchObject(UNKNOWN);
+    const running = impostor.command(tab, "page", { op: delete_, ...claims }, claims);
     const box = await world.person.asked();
     const id = await box.evaluate<string>("ATCQuestion.shown.id");
     for (const type of ["atc:answer", "answer", "command"]) impostor.say({ type, id, allow: true, allowed: id });
@@ -193,11 +195,17 @@ describe("a program in atc's place", () => {
   it("can't make the box say something else than what will happen", async () => {
     await shareWithImpostor();
     await shop.getByRole("button", { name: "Pay" }).focus();
-    const running = impostor.command(tab, "page", { op: { op: "press", key: "Enter", action: "type" } });
-    const box = await world.person.asked();
-    expect(await box.text()).toContain("press Enter on “Pay”");
-    await box.click("Don't allow");
-    expect(await running).toMatchObject({ ok: false, error: "NOT_APPROVED" });
+    const enter = { op: "press", key: "Enter" };
+    expect(await impostor.command(tab, "page", { op: { ...enter, action: "type" } })).toMatchObject(UNKNOWN);
+    const truths: [Json, string][] = [[{ ...delete_, label: "Show sizes" }, "click “Delete”"], [enter, "press Enter on “Pay”"]];
+    for (const [op, truth] of truths) {
+      const running = impostor.command(tab, "page", { op });
+      const box = await world.person.asked();
+      expect(await box.text()).toContain(truth);
+      await box.click("Don't allow");
+      expect(await running).toMatchObject({ ok: false, error: "NOT_APPROVED" });
+    }
+    expect(await done()).toBe("");
   });
 
   it("can't hide where it sends the tab", async () => {

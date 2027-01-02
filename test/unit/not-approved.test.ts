@@ -67,24 +67,47 @@ describe("actions the person has to allow", () => {
 });
 
 describe("workspace scoping", () => {
+  let home: string;
+  let registry: ContextRegistry;
+  let service: DaemonService;
+  let alpha: string;
+  let beta: string;
+  const scoped = (workspace: string, request: Request): Promise<Response> => service.handle(service.route(request, workspace).request);
+
+  beforeEach(async () => {
+    home = mkdtempSync(join(tmpdir(), "atc-workspace-"));
+    const paths = resolvePaths({ ATC_HOME: home });
+    registry = new ContextRegistry({ statePath: paths.state, random: sequenceRandom([0x0101, 0x0202, 0x0303]) });
+    service = new DaemonService({ registry, paths, env: {}, driverFactory: () => new FakeDriver("chromium") });
+    alpha = String((await scoped("alpha", { method: "open", params: { browser: "chromium" } })).context);
+    beta = String((await scoped("beta", { method: "open", params: { browser: "chromium", use: true } })).context);
+  });
+  afterEach(() => rmSync(home, { recursive: true, force: true }));
+
   it("filters bindings and unqualified targeting by workspace", async () => {
-    const home = mkdtempSync(join(tmpdir(), "atc-workspace-"));
-    try {
-      const paths = resolvePaths({ ATC_HOME: home });
-      const registry = new ContextRegistry({ statePath: paths.state, random: sequenceRandom([0x0101, 0x0202, 0x0303]) });
-      const service = new DaemonService({ registry, paths, env: {}, driverFactory: () => new FakeDriver("chromium") });
-      const scoped = (workspace: string, request: Request): Promise<Response> => service.handle(service.route(request, workspace).request);
-      const alpha = await scoped("alpha", { method: "open", params: { browser: "chromium" } });
-      await scoped("beta", { method: "open", params: { browser: "chromium" } });
-      expect(registry.get(String(alpha.context))?.workspaceId).toBe("alpha");
-      expect(await scoped("alpha", { method: "inspect", params: {} })).toMatchObject({ ok: true, context: String(alpha.context) });
-      expect(await scoped("beta", { method: "inspect", params: { context: String(alpha.context) } })).toMatchObject({ ok: false, error: "CONTEXT_NOT_FOUND" });
-      const listed = await scoped("alpha", { method: "bindings", params: {} });
-      expect(listed).toMatchObject({ ok: true, bindings: [{ context: alpha.context, workspaceId: "alpha" }] });
-      const routed = service.route({ method: "inspect", params: {} }, "alpha");
-      expect(routed.request).toMatchObject({ params: { workspace: "alpha", context: alpha.context } });
-    } finally {
-      rmSync(home, { recursive: true, force: true });
-    }
+    expect(registry.get(alpha)?.workspaceId).toBe("alpha");
+    expect(await scoped("alpha", { method: "inspect", params: {} })).toMatchObject({ ok: true, context: alpha });
+    expect(await scoped("beta", { method: "inspect", params: { context: alpha } })).toMatchObject({ ok: false, error: "CONTEXT_NOT_FOUND" });
+    const listed = await scoped("alpha", { method: "bindings", params: {} });
+    expect(listed).toMatchObject({ ok: true, current: null, bindings: [{ context: alpha, workspaceId: "alpha" }] });
+    const routed = service.route({ method: "inspect", params: {} }, "alpha");
+    expect(routed.request).toMatchObject({ params: { workspace: "alpha", context: alpha } });
+  });
+
+  it("lists and names only its own tabs", async () => {
+    const listed = await scoped("alpha", { method: "list", params: {} });
+    expect(listed).toMatchObject({ ok: true, current: null, contexts: [{ id: alpha }] });
+    expect((listed as unknown as { contexts: unknown[] }).contexts).toHaveLength(1);
+    expect(await scoped("alpha", { method: "current", params: {} })).toMatchObject({ ok: true, context: alpha });
+    expect(await scoped("beta", { method: "current", params: {} })).toMatchObject({ ok: true, context: beta });
+  });
+
+  it("can't make a tab of another workspace the current one", async () => {
+    expect(await scoped("alpha", { method: "use", params: { context: beta } })).toMatchObject({ ok: false, error: "CONTEXT_NOT_FOUND" });
+  });
+
+  it("reaches only its own tabs with --each", async () => {
+    const pressed = await scoped("alpha", { method: "press", params: { key: "Tab", each: true } });
+    expect(pressed).toEqual({ ok: true, results: [{ context: alpha, ok: true, matched: 1 }] });
   });
 });

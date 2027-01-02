@@ -19,8 +19,19 @@ globalThis.__atcAgent =
         /** Longest name or row text repeated in an answer or a question. */
         longestName: 120,
 
+        /** What each operation takes. Anything else may be what makes a request safe, so it is refused and never ignored. */
+        TAKES: {
+          inspect: ["maxChars"], act: ["action", "target", "label", "value"], press: ["key"], upload: ["target", "label", "files"],
+          logs: ["kind", "since"], watch: [], unwatch: [], unsaved: [], signature: [], keepalive: [],
+        },
+        ACTIONS: ["click", "type", "select"],
+
         /** `allowed` is the id of the question the person said yes to. It never comes from `op`, which others can write. */
         run(op, allowed) {
+          const unknown = this.unknownIn(op);
+          if (unknown !== undefined) {
+            return { ok: false, error: "INVALID_ARGUMENT", message: `this version of Tab Context doesn't know ${JSON.stringify(unknown)}, so nothing was done; ask the person to update the extension` };
+          }
           if (op.op === "inspect") return this.inspect(op);
           if (op.op === "act") return this.act(op, allowed);
           if (op.op === "press") return globalThis.__atcActions.press(this, op, allowed);
@@ -30,8 +41,14 @@ globalThis.__atcAgent =
           if (op.op === "logs") return this.logs(op.kind, op.since);
           if (op.op === "unsaved") return globalThis.__atcActions.unsaved(this);
           if (op.op === "signature") return globalThis.__atcActions.signature(this);
-          if (op.op === "keepalive") return globalThis.__atcActions.keepalive();
-          return { ok: false, error: "INVALID_ARGUMENT", message: "unknown page operation" };
+          return globalThis.__atcActions.keepalive();
+        },
+        /** The first thing in a request that only a newer atc can have sent. */
+        unknownIn({ op, ...fields }) {
+          if (!Object.hasOwn(this.TAKES, op)) return String(op);
+          const { action, target } = fields;
+          if (action !== undefined && !this.ACTIONS.includes(action)) return String(action);
+          return Object.keys(fields).find((field) => !this.TAKES[op].includes(field)) ?? (target && globalThis.__atcMatch.unknownIn(target));
         },
         visible(el) {
           if (!el || el.nodeType !== 1 || el.closest("[hidden], [aria-hidden='true']")) return false;

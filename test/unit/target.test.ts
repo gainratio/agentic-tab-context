@@ -17,6 +17,7 @@ describe("describeTarget", () => {
   it.each<[Target, string]>([
     [{ kind: "role", role: "button" }, "role=button"],
     [{ kind: "role", role: "button", name: "Delete", nth: 1 }, 'role=button name="Delete" nth=1'],
+    [{ kind: "role", role: "button", name: "Delete", within: "Red shirt", nth: 1 }, 'role=button name="Delete" within="Red shirt" nth=1'],
     [{ kind: "label", label: "Product Name" }, 'label="Product Name"'],
     [{ kind: "text", text: "Saved" }, 'text="Saved"'],
     [{ kind: "placeholder", placeholder: "e.g. Blue Shirt" }, 'placeholder="e.g. Blue Shirt"'],
@@ -48,8 +49,8 @@ describe("isValidNth", () => {
 describe("chooseIndex", () => {
   const button: Target = { kind: "role", role: "button", name: "Delete" };
 
-  it("returns undefined for a single match without nth", () => {
-    expect(chooseIndex(button, 1)).toBeUndefined();
+  it("takes the only match", () => {
+    expect(chooseIndex(button, 1)).toBe(0);
   });
 
   it("fails with TARGET_NOT_FOUND and matched 0 when nothing matches", () => {

@@ -5,6 +5,7 @@
 import { AtcError } from "../contracts/errors.js";
 import type { OkResponse } from "../contracts/protocol.js";
 import type { AuditTrail } from "./audit.js";
+import { openContexts } from "./context-resolve.js";
 import type { BrowserDriver, BrowserName, BrowserSession, LiveTab, TabContext } from "../contracts/types.js";
 import type { ExtensionBridge } from "../drivers/extension/bridge.js";
 import { macosTabRefusal } from "../drivers/macos-tabs.js";
@@ -50,6 +51,8 @@ export class TabBinder {
     // Binding a tab never changes the active target by itself; `--use` is explicit.
     const bound = await this.bindSerialized(chosen, options.use === true, false, options.workspace);
     this.record("bind", chosen, bound, "bound");
+    const open = openContexts(this.deps, options.workspace).length;
+    if (open > 1) bound.next = `${open} tabs are shared, so pass --context ${String(bound.context)} with every command for this one`;
     if (options.keepAlive === true && typeof bound.context === "string") {
       await this.deps.onKeepAlive?.(bound.context, bound.reused === true);
       return { ...bound, keepAlive: true };

@@ -143,8 +143,10 @@ export class ContextRegistry {
     this.persist();
   }
 
-  snapshot(): RegistrySnapshot {
-    return { current: this.currentId, contexts: this.list() };
+  /** Everything, or only what belongs to one workspace. */
+  snapshot(workspace?: string): RegistrySnapshot {
+    const contexts = this.list().filter((ctx) => workspace === undefined || ctx.workspaceId === workspace);
+    return { current: contexts.some((ctx) => ctx.id === this.currentId) ? this.currentId : null, contexts };
   }
 
   private nextId(): string {

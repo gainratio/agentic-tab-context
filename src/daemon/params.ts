@@ -5,7 +5,8 @@
  */
 import { AtcError } from "../contracts/errors.js";
 import { PROFILE_PATTERN } from "../contracts/patterns.js";
-import { BROWSERS, type BindOptions, type BrowserName, type OpenOptions, SIMPLE_LOCATOR_KINDS, type Target, simpleTarget } from "../contracts/types.js";
+import { BROWSERS, type BindOptions, type BrowserName, type OpenOptions, type Target } from "../contracts/types.js";
+import { TARGET_FIELDS, refuseUnknown } from "./request-fields.js";
 
 export type Params = Record<string, unknown>;
 
@@ -96,29 +97,16 @@ export function openOptions(params: Params, env: NodeJS.ProcessEnv): OpenOptions
   return { headless, ...(profile !== undefined && { profile }) };
 }
 
+/** The target just as it was sent, once every field in it is known and makes sense. */
 export function requireTarget(params: Params): Target {
-  const raw = params.target;
-  if (!isRecord(raw)) throw invalid("target is required");
-  const nth = optionalNonNegativeInteger(raw, "nth");
-  const target = targetByKind(raw);
-  return nth === undefined ? target : { ...target, nth };
-}
-
-function targetByKind(raw: Params): Target {
-  if (raw.kind === "role") return roleTarget(raw);
-  const kind = SIMPLE_LOCATOR_KINDS.find((candidate) => candidate === raw.kind);
-  if (kind === undefined) throw invalid("target.kind must be one of: role, label, text, placeholder, testid, selector");
-  return simpleTarget(kind, nonEmpty(raw, kind));
-}
-
-function roleTarget(raw: Params): Target {
-  const role = nonEmpty(raw, "role");
-  const name = optionalString(raw, "name");
-  return name === undefined ? { kind: "role", role } : { kind: "role", role, name };
-}
-
-function nonEmpty(raw: Params, key: string): string {
-  const value = raw[key];
-  if (typeof value !== "string" || value === "") throw invalid(`target.${key} must be a non-empty string`);
-  return value;
+  const target = params.target;
+  if (!isRecord(target)) throw invalid("target is required");
+  const { kind, nth: _nth, ...texts } = target;
+  if (typeof kind !== "string" || !Object.hasOwn(TARGET_FIELDS, kind)) throw invalid(`target.kind must be one of: ${Object.keys(TARGET_FIELDS).join(", ")}`);
+  refuseUnknown(target, TARGET_FIELDS[kind as Target["kind"]], `a target by ${kind}`);
+  for (const field of new Set([kind, ...Object.keys(texts)])) {
+    if (typeof target[field] !== "string" || target[field] === "") throw invalid(`target.${field} must be a non-empty string`);
+  }
+  optionalNonNegativeInteger(target, "nth");
+  return target as Target;
 }

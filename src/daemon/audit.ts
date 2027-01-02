@@ -32,6 +32,9 @@ export interface AuditEntry {
 }
 
 const MAX_FIELDS = 240;
+/** Entries in one answer, unless fewer are asked for, and the most there can be. */
+const DEFAULT_LIMIT = 100;
+const MAX_LIMIT = 1000;
 
 export class AuditTrail {
   constructor(
@@ -50,11 +53,9 @@ export class AuditTrail {
   }
 
   /** Most recent entries first, bounded by `limit`. */
-  read(limit = 100): AuditEntry[] {
-    const text = readRaw(this.path);
-    if (text === undefined) return [];
-    const lines = text.split("\n").slice(-Math.max(1, Math.min(limit, 1000)));
-    return lines.map(parseEntry).filter((entry): entry is AuditEntry => entry !== undefined).reverse();
+  read(limit = DEFAULT_LIMIT): AuditEntry[] {
+    const newestFirst = (readRaw(this.path) ?? "").trimEnd().split("\n").reverse();
+    return newestFirst.slice(0, Math.min(limit, MAX_LIMIT)).map(parseEntry).filter((entry): entry is AuditEntry => entry !== undefined);
   }
 }
 

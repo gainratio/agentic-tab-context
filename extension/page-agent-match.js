@@ -1,8 +1,15 @@
 /** Finds the one element a command means. Two possible matches are an answer, never a guess. */
 globalThis.__atcMatch = {
+  KINDS: ["role", "label", "text", "placeholder", "testid", "selector"],
+  /** A kind or a field of a target that only a newer atc can have sent. */
+  unknownIn({ kind, ...fields }) {
+    if (!this.KINDS.includes(kind)) return String(kind);
+    const known = [kind, "nth", "within", ...(kind === "role" ? ["name"] : [])];
+    return Object.keys(fields).find((field) => !known.includes(field));
+  },
   candidates(agent, target) {
     const matches = this.byKind(agent, target, agent.elements());
-    return target.within === undefined ? matches : this.within(agent, matches, target.within);
+    return target.within === undefined ? { matches } : globalThis.__atcRows.inside(agent, matches, target.within);
   },
   byKind(agent, target, all) {
     if (target.kind === "selector") return all.filter((el) => el.matches(target.selector));
@@ -18,11 +25,6 @@ globalThis.__atcMatch = {
     const exact = byRole.filter((el) => agent.name(el) === target.name);
     return exact.length > 0 ? exact : this.nameFallback(agent, byRole, target.name);
   },
-  within(agent, matches, text) {
-    const needle = text.toLowerCase();
-    const containers = agent.elements().filter((el) => agent.visible(el) && agent.text(el).toLowerCase().includes(needle));
-    return matches.filter((el) => containers.some((container) => container !== el && container.contains(el)));
-  },
   nameFallback(agent, byRole, wanted) {
     const needle = this.normalizeName(wanted);
     if (needle.length < 6) return [];
@@ -32,7 +34,8 @@ globalThis.__atcMatch = {
     return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
   },
   pick(agent, target, label) {
-    const all = this.candidates(agent, target);
+    const { matches: all, ...refusal } = this.candidates(agent, target);
+    if (all === undefined) return refusal;
     const matches = all.filter((el) => agent.visible(el));
     const count = matches.length;
     if (count === 0 && all.length > 0) return { error: "ELEMENT_HIDDEN", message: `${all.length} matching element(s) are hidden`, matched: all.length };

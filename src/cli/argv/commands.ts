@@ -24,13 +24,20 @@ function buildOpen(parsed: Parsed): Request {
   return { method: "open", params };
 }
 
+/** The text to look for, given either way. */
+function queryOf(parsed: Parsed): string | undefined {
+  const text = positional(parsed, 0);
+  if (text !== undefined && parsed.values.has("query")) invalid(`${parsed.command}: pass the text either positionally or with --query, not both`);
+  if (text === "") invalid(`${parsed.command}: the text to look for must not be empty`);
+  return text ?? nonEmpty(parsed, "query");
+}
+
 /** Shared by `tabs` and `bind`: an optional positional query plus the tab filters. */
 function tabFilter(parsed: Parsed): BindOptions {
   const rawBrowser = nonEmpty(parsed, "browser");
-  const query = nonEmpty(parsed, "query") ?? positional(parsed, 0);
   return definedOnly<BindOptions>({
     tab: nonEmpty(parsed, "tab"),
-    query: query === "" ? undefined : query,
+    query: queryOf(parsed),
     url: nonEmpty(parsed, "url"),
     title: nonEmpty(parsed, "title"),
     browser: rawBrowser === undefined ? undefined : checkBrowser(parsed.command, rawBrowser),

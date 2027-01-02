@@ -6,26 +6,29 @@ import { AtcError, isAtcError } from "../contracts/errors.js";
 import type { ErrorResponse, Method } from "../contracts/protocol.js";
 import type { BindingView } from "../contracts/types.js";
 import { type Params, isRecord } from "./params.js";
+import { PARAM_FIELDS, refuseUnknown } from "./request-fields.js";
 
 const REDACTED = "[redacted]";
 
-export function parseRequest(raw: unknown, methods: Readonly<Record<Method, unknown>>): { method: Method; params: Params } {
+export function parseRequest(raw: unknown): { method: Method; params: Params } {
   if (!isRecord(raw) || typeof raw.method !== "string") {
     throw new AtcError("INVALID_ARGUMENT", "request must be an object with a string method");
   }
-  if (!Object.hasOwn(methods, raw.method)) {
+  if (!Object.hasOwn(PARAM_FIELDS, raw.method)) {
     throw new AtcError("INVALID_ARGUMENT", `unknown method: ${raw.method.slice(0, 64)}`);
   }
+  const method = raw.method as Method;
   const params = raw.params === undefined ? {} : raw.params;
   if (!isRecord(params)) throw new AtcError("INVALID_ARGUMENT", "params must be an object");
-  return { method: raw.method as Method, params };
+  refuseUnknown(params, { ...PARAM_FIELDS[method], workspace: true }, method);
+  return { method, params };
 }
 
 export function noCurrent(bindings: readonly BindingView[] = []): AtcError {
   if (bindings.length > 0) {
     return new AtcError(
       "NO_CURRENT_CONTEXT",
-      "multiple tabs are shared; run `atc use <ctx>` or pass --context <ctx>",
+      "multiple tabs are shared and none is the current one; pass --context <ctx> with every command",
       { bindings },
     );
   }

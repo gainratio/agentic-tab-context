@@ -5,7 +5,7 @@
 import type { OkResponse } from "../contracts/protocol.js";
 import type { BindingFilter, BindingView, TabContext } from "../contracts/types.js";
 import type { KeepAliveTracker } from "./keepalive.js";
-import { type Params, definedOnly, optionalBrowser, optionalString } from "./params.js";
+import { type Params, definedOnly, optionalBrowser, optionalString, workspaceOf } from "./params.js";
 import { redactText, redactUrl } from "./redaction.js";
 import type { ContextRegistry } from "./registry.js";
 
@@ -20,8 +20,7 @@ export function bindingsResponse(registry: ContextRegistry, params: Params, keep
     query: optionalString(params, "query"),
     browser: optionalBrowser(params),
   });
-  const workspace = typeof params.workspace === "string" && params.workspace !== "" ? params.workspace : undefined;
-  return { ok: true, ...listBindings(registry, filter, keepAlive, workspace) };
+  return { ok: true, ...listBindings(registry, filter, keepAlive, workspaceOf(params)) };
 }
 
 /** Open contexts in registry (createdAt, id) order, optionally filtered, with no guessed fields. */
@@ -31,12 +30,8 @@ export function listBindings(
   keepAlive?: KeepAliveTracker,
   workspace?: string,
 ): BindingList {
-  const all = registry.list();
-  const scoped = workspace === undefined ? all : all.filter((ctx) => ctx.workspaceId === workspace);
-  const current = workspace === undefined
-    ? registry.current
-    : (scoped.some((ctx) => ctx.id === registry.current) ? registry.current : null);
-  const bindings = scoped
+  const { current, contexts } = registry.snapshot(workspace);
+  const bindings = contexts
     .filter((ctx) => ctx.status === "open")
     .filter((ctx) => matchesFilter(ctx, filter))
     .map((ctx) => toBinding(ctx, current, keepAlive));

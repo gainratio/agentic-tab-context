@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseArgs } from "../../src/cli/args.js";
+import { USAGE, parseArgs } from "../../src/cli/args.js";
+import { COMMANDS } from "../../src/cli/argv/commands.js";
 import { AtcError } from "../../src/contracts/errors.js";
 
 const CTX = "ctx_7f21";
@@ -223,6 +224,18 @@ const INVALID: ReadonlyArray<readonly [string, string[], RegExp]> = [
   ["keepalive bad mode", ["keepalive", "forever"], /keepalive: mode must be one of/],
   ["screenshot conflicting redaction", ["screenshot", "--redact", "--no-redact"], /either --redact or --no-redact/],
 ];
+
+describe("atc help", () => {
+  const target = USAGE.find((line) => line.startsWith("target:"));
+  const syntaxOf = (command: string): string | undefined =>
+    USAGE.map((line) => line.split("   ")[0] ?? "").find((syntax) => syntax.startsWith("atc ") && syntax.match(/[a-z]+/g)?.includes(command));
+
+  it.each(Object.entries(COMMANDS))("names %s and everything that it takes", (command, { flags }) => {
+    const syntax = syntaxOf(command)?.replace("<target>", `${target}`) ?? "";
+    expect(flags.filter((flag) => !syntax.includes(`--${flag}`))).toEqual([]);
+    expect(syntax).not.toBe("");
+  });
+});
 
 describe("parseArgs rejects malformed input with INVALID_ARGUMENT", () => {
   it.each(INVALID)("%s", (_label, argv, message) => {

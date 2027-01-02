@@ -22,7 +22,7 @@ interface Agent {
 }
 
 function agentHarness() {
-  const source = ["page-agent-watch.js", "page-agent-actions.js", "page-agent-snapshot.js", "page-agent.js"].map((name) => readFileSync(join(import.meta.dirname, "../../extension", name), "utf8")).join("\n");
+  const source = ["page-agent-watch.js", "page-agent-actions.js", "page-agent-match.js", "page-agent-snapshot.js", "page-agent.js"].map((name) => readFileSync(join(import.meta.dirname, "../../extension", name), "utf8")).join("\n");
   const listeners = new Set<unknown>();
   const input = new Input();
   const originalCalls: unknown[][] = [];
@@ -39,6 +39,24 @@ function agentHarness() {
   vm.runInContext(source, context);
   return { context, source, input, listeners, originalLog, originalCalls, originalFetch, agent: context.__atcAgent as Agent };
 }
+
+describe("something that only a newer atc knows is refused by name, before anything happens", () => {
+  const label = "the button";
+  const target = { kind: "role", role: "button" };
+
+  it.each([
+    ["an operation", { op: "zoom" }, "zoom"],
+    ["a field of an operation", { op: "press", key: "Enter", twice: true }, "twice"],
+    ["an action", { op: "act", action: "hover", target, label }, "hover"],
+    ["a way to find something", { op: "act", action: "click", target: { kind: "xpath", xpath: "//button" }, label }, "xpath"],
+    ["a field of a target", { op: "act", action: "click", target: { ...target, inside: "Red shirt" }, label }, "inside"],
+    ["a field of an upload's target", { op: "upload", files: [], target: { ...target, inside: "Red shirt" }, label }, "inside"],
+    ["a name for something without a role", { op: "act", action: "click", target: { kind: "text", text: "Yes", name: "Yes" }, label }, "name"],
+  ])("%s", (_what, op, unknown) => {
+    const h = agentHarness();
+    expect(h.agent.run(op)).toMatchObject({ ok: false, error: "INVALID_ARGUMENT", message: expect.stringContaining(`"${unknown}"`) });
+  });
+});
 
 describe("shared page agent privacy and capture lifetime", () => {
   it("omits the existing value of a password input and marks provenance as untrusted-page (S-05)", () => {

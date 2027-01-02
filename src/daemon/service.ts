@@ -13,11 +13,12 @@ import { TabBinder } from "./binding.js";
 import { bindingList, resolveContext, routeRequest, soleOpenContextId, type RoutedRequest } from "./context-resolve.js";
 import { bindingsResponse } from "./bindings.js";
 import { doctorReport } from "./doctor.js";
-import { eachResponse, isEachRequest } from "./each.js";
+import { eachResponse } from "./each.js";
 import { KeepAliveTracker, applyKeepAlive, syncLiveTabs } from "./keepalive.js";
 import { type Handler, PageCommands, refreshLocation } from "./page-commands.js";
 import { type Params, openOptions, optionalBoolean, optionalNonNegativeInteger, requireBrowser, requireString, workspaceOf } from "./params.js";
 import type { ContextRegistry } from "./registry.js";
+import { refuseUnknown } from "./request-fields.js";
 import { noCurrent, parseRequest, redact, toErrorResponse, typedValueOf } from "./responses.js";
 import { extensionTabToOpen } from "./tabs.js";
 
@@ -56,11 +57,10 @@ export class DaemonService {
   }
 
   async handle(req: Request): Promise<Response> {
-    const raw: unknown = req;
-    if (isEachRequest(raw)) return eachResponse(this.registry, raw, (request) => this.handle(request));
-    const secret = typedValueOf(raw);
+    const secret = typedValueOf(req);
     try {
-      const { method, params } = parseRequest(raw, this.handlers);
+      const { method, params } = parseRequest(req);
+      if (optionalBoolean(params, "each") === true) return await eachResponse(this.registry, { method, params }, (request) => this.handle(request));
       return await this.handlers[method](params);
     } catch (err) {
       return redact(toErrorResponse(err), secret);
@@ -94,9 +94,9 @@ export class DaemonService {
       tabs: (p) => this.binder.tabs(p),
       bind: (p) => this.binder.bind(p),
       bindings: (p) => Promise.resolve(bindingsResponse(this.registry, p, this.keepAlive)),
-      list: () => Promise.resolve({ ok: true, ...this.registry.snapshot() }),
+      list: (p) => Promise.resolve({ ok: true, ...this.registry.snapshot(workspaceOf(p)) }),
       use: (p) => this.use(p),
-      current: () => this.currentContext(),
+      current: (p) => this.currentContext(p),
       close: (p) => this.close(p),
       doctor: () => this.doctor(),
       ping: () => Promise.resolve({ ok: true, pid: process.pid, protocol: DAEMON_PROTOCOL_VERSION }),
@@ -107,11 +107,11 @@ export class DaemonService {
 
   private async open(params: Params): Promise<OkResponse> {
     const browser = requireBrowser(params);
+    if (browser === "extension") return this.openFrontTab(params);
     const options = openOptions(params, this.env);
     const profile = options.profile ?? TEMPORARY_PROFILE;
     const makeCurrent = optionalBoolean(params, "use") ?? false;
     const workspace = workspaceOf(params);
-    if (browser === "extension") return this.binder.bind({ tab: (await extensionTabToOpen(this.deps.extensionDriver)).tabId, use: makeCurrent, ...(workspace === undefined ? {} : { workspace }) });
     const driver = this.driverFor(browser);
     const session = await driver.open(options);
     const identity = session.tabId === undefined ? {} : { source: "managed" as const, tabId: session.tabId };
@@ -123,6 +123,13 @@ export class DaemonService {
     return { ok: true, context: ctx.id, browser, profile, current: this.registry.current === ctx.id };
   }
 
+  /** The person's own browser is open already, with its own profile, so there is nothing to choose but the tab. */
+  private async openFrontTab({ browser, ...params }: Params): Promise<OkResponse> {
+    refuseUnknown(params, { use: true, workspace: true }, `open ${String(browser)}`);
+    const { tabId } = await extensionTabToOpen(this.deps.extensionDriver);
+    return this.binder.bind({ ...params, tab: tabId });
+  }
+
   private async doctor(): Promise<OkResponse> {
     const { paths, extensionBridge } = this.deps;
     const tabs = await this.binder.discover();
@@ -131,14 +138,16 @@ export class DaemonService {
   }
 
   private use(params: Params): Promise<OkResponse> {
-    const { ctx } = resolveContext(this.resolveDeps(), { context: requireString(params, "context") });
+    requireString(params, "context");
+    const { ctx } = resolveContext(this.resolveDeps(), params);
     this.registry.setCurrent(ctx.id);
     this.audit.record({ workspaceId: ctx.workspaceId, event: "activate", context: ctx.id, outcome: "current" });
     return Promise.resolve({ ok: true, context: ctx.id });
   }
-  private currentContext(): Promise<OkResponse> {
-    const id = this.registry.current ?? soleOpenContextId(this.resolveDeps());
-    if (id === null) throw noCurrent(bindingList(this.registry, this.keepAlive));
+  private currentContext(params: Params): Promise<OkResponse> {
+    const workspace = workspaceOf(params);
+    const id = this.registry.snapshot(workspace).current ?? soleOpenContextId(this.resolveDeps(), workspace);
+    if (id === null) throw noCurrent(bindingList(this.registry, this.keepAlive, workspace));
     return Promise.resolve({ ok: true, context: id });
   }
   private async close(params: Params): Promise<OkResponse> {
