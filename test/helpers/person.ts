@@ -112,10 +112,10 @@ export class Person {
     return surface;
   }
 
-  /** Share the tab the way a person does: open the popup on it and click the button. */
-  async share(page: Page): Promise<void> {
+  /** Share the tab the way a person does: open the popup on it, and click the button and any that follow. */
+  async share(page: Page, ...more: string[]): Promise<void> {
     const popup = await this.openPopup(page);
-    await popup.click("Let my assistant use this tab");
+    for (const label of ["Let my assistant use this tab", ...more]) await popup.click(label);
     await popup.waitFor("Your assistant can now use this tab");
     await popup.close();
   }

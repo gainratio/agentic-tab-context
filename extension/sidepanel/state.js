@@ -1,6 +1,6 @@
 /**
- * Sensitive-tab classifier for the side panel. Mirrors src/daemon/sensitive.ts
- * and docs/ATC-UX-SPEC.md §8; keep both lists in sync.
+ * Which sites are sensitive, for the popup, the side panel and the worker. Mirrors
+ * src/daemon/sensitive.ts and docs/ATC-UX-SPEC.md §8; keep both lists in sync.
  *
  * This file is a classic script on purpose: the panel runs from extension pages
  * and the e2e tests load it directly from file://.
@@ -58,11 +58,15 @@ function parseUrl(url) {
 function isAboutBlank(input) {
   return input.toLowerCase() === "about:blank";
 }
-function isSensitiveHost(host, pathname) {
-  if (SENSITIVE_HOST_FRAGMENTS.some((rule) => host.includes(rule.fragment))) return true;
-  if (SENSITIVE_DOMAINS.some((rule) => matchesDomain(host, rule.domain))) return true;
+/** The rule that makes a page sensitive. `site` is how far one yes reaches: a listed domain with its subdomains, or just this host. */
+function sensitiveRule(host, pathname) {
+  const fragment = SENSITIVE_HOST_FRAGMENTS.find((rule) => host.includes(rule.fragment));
+  if (fragment !== undefined) return { category: fragment.category, site: host };
+  const listed = SENSITIVE_DOMAINS.find((rule) => matchesDomain(host, rule.domain));
+  if (listed !== undefined) return { category: listed.category, site: listed.domain };
   const path = pathname.toLowerCase();
-  return SENSITIVE_PATHS.some((rule) => matchesDomain(host, rule.host) && matchesPath(path, rule.prefix));
+  const scoped = SENSITIVE_PATHS.find((rule) => matchesDomain(host, rule.host) && matchesPath(path, rule.prefix));
+  return scoped && { category: scoped.category, site: scoped.host };
 }
 function isSensitiveUrl(url) {
   const input = classifierInput(url);
@@ -71,31 +75,24 @@ function isSensitiveUrl(url) {
   if (parsed === null) return true;
   if (!isHttpProtocol(parsed.protocol.toLowerCase())) return true;
   const host = classifyHost(parsed.hostname);
-  return host === "" || isSensitiveHost(host, parsed.pathname);
+  return host === "" || sensitiveRule(host, parsed.pathname) !== undefined;
 }
 function isSupportedUrl(url) {
   const parsed = parseUrl(classifierInput(url));
   return parsed !== null && isHttpProtocol(parsed.protocol);
 }
-function categoryForHost(host, path) {
-  const fragment = SENSITIVE_HOST_FRAGMENTS.find((rule) => host.includes(rule.fragment));
-  if (fragment !== undefined) return fragment.category;
-  const domain = SENSITIVE_DOMAINS.find((rule) => matchesDomain(host, rule.domain));
-  if (domain !== undefined) return domain.category;
-  const scoped = SENSITIVE_PATHS.find((rule) => matchesDomain(host, rule.host) && matchesPath(path, rule.prefix));
-  return scoped === undefined ? "Other" : scoped.category;
-}
-function sensitiveCategory(url) {
+const UNREADABLE = { category: "Restricted page", site: "unreadable" };
+function sensitiveKind(url) {
   const parsed = parseUrl(classifierInput(url));
-  if (parsed === null) return "Restricted page";
-  if (parsed.protocol === "file:") return "Local file";
-  if (!isHttpProtocol(parsed.protocol)) return "Browser page";
-  return categoryForHost(classifyHost(parsed.hostname), parsed.pathname.toLowerCase());
+  if (parsed === null) return UNREADABLE;
+  if (parsed.protocol === "file:") return { category: "Local file", site: parsed.protocol };
+  if (!isHttpProtocol(parsed.protocol)) return { category: "Browser page", site: parsed.protocol };
+  return sensitiveRule(classifyHost(parsed.hostname), parsed.pathname) ?? UNREADABLE;
 }
 function classifyUrl(url) {
   const supported = isSupportedUrl(url);
   const sensitive = isSensitiveUrl(url);
-  return { sensitive, supported, unsupported: !supported, category: sensitive ? sensitiveCategory(url) : null };
+  return { sensitive, supported, unsupported: !supported, ...(sensitive ? sensitiveKind(url) : { category: null, site: "" }) };
 }
 function hostOfParsed(parsed) {
   if (isHttpProtocol(parsed.protocol)) return classifyHost(parsed.hostname).replace(/^www\./, "");

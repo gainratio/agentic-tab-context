@@ -24,8 +24,6 @@ export interface BinderDeps {
   extensionBridge?: ExtensionBridge;
   extensionDriver?: BrowserDriver;
   macosTabs?: () => Promise<LiveTab[]>;
-  /** Test/backward escape hatch; normal extension use requires a user share. */
-  env?: NodeJS.ProcessEnv;
   audit?: AuditTrail;
 }
 
@@ -48,7 +46,7 @@ export class TabBinder {
     const chosen = selectTabToBind(await this.discover(), options);
     if (chosen.source === "macos") throw macosTabRefusal(chosen);
     assertNotSensitive(chosen);
-    assertSharedOrManaged(this.deps, chosen);
+    assertSharedOrManaged(this.deps.registry, chosen);
     // Binding a tab never changes the active target by itself; `--use` is explicit.
     const bound = await this.bindSerialized(chosen, options.use === true, false, options.workspace);
     this.record("bind", chosen, bound, "bound");
@@ -165,9 +163,7 @@ function hostOf(url: string): string | undefined {
   }
 }
 
-function assertSharedOrManaged(deps: BinderDeps, tab: LiveTab): void {
-  if (tab.source !== "extension") return;
-  if (deps.registry.findOpenByTabId(tab.tabId) !== undefined) return;
-  if (deps.env?.ATC_ALLOW_AGENT_BIND === "1") return;
-  throw new AtcError("TAB_NOT_SHARED", "This tab has not been shared. Open the ATC side panel and choose Share first.", { tabId: tab.tabId });
+function assertSharedOrManaged(registry: ContextRegistry, tab: LiveTab): void {
+  if (tab.source !== "extension" || registry.findOpenByTabId(tab.tabId) !== undefined) return;
+  throw new AtcError("TAB_NOT_SHARED", 'this tab isn\'t shared; ask the person to click the Tab Context icon on it and choose "Let my assistant use this tab"', { tabId: tab.tabId });
 }

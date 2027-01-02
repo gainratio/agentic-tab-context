@@ -127,7 +127,7 @@ ATCUI.confirmSensitiveShare = async function confirmSensitiveShare() {
   ATCUI.state.busy = true;
   ATCUI.setButtonBusy(ATCUI.els.sensitiveConfirm, true, "Sharing…");
   ATCUI.els.sensitiveError.hidden = true;
-  const reply = await ATCUI.sendOutcome("atc:share", { tabId: row.id });
+  const reply = await ATCUI.sendOutcome("atc:share", { tabId: row.id, site: row.site });
   ATCUI.state.busy = false;
   ATCUI.setButtonBusy(ATCUI.els.sensitiveConfirm, false);
   if (!reply.ok) return ATCUI.sensitiveShareFailed(reply);

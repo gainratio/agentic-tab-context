@@ -43,9 +43,11 @@ describe("side-panel runtime request validation", () => {
   it("accepts exactly the contract's messages and drops everything else", () => {
     const api = requestsApi();
     expect(api.parseSidepanelMessage({ type: "atc:bindings" })).toEqual({ type: "atc:bindings" });
-    expect(api.parseSidepanelMessage({ type: "atc:share", tabId: 7 })).toEqual({ type: "atc:share", tabId: 7 });
-    expect(api.parseSidepanelMessage({ type: "atc:unshare", context: "ctx_1" })).toEqual({
+    expect(api.parseSidepanelMessage({ type: "atc:share", tabId: 7 })).toEqual({ type: "atc:share", tabId: 7, site: "" });
+    expect(api.parseSidepanelMessage({ type: "atc:share", tabId: 7, site: "paypal.com" })).toEqual({ type: "atc:share", tabId: 7, site: "paypal.com" });
+    expect(api.parseSidepanelMessage({ type: "atc:unshare", tabId: 7, context: "ctx_1" })).toEqual({
       type: "atc:unshare",
+      tabId: 7,
       context: "ctx_1",
     });
     expect(api.parseSidepanelMessage({ type: "atc:activate", context: "ctx_1" })).toEqual({
@@ -75,8 +77,10 @@ describe("side-panel runtime request validation", () => {
       { type: "atc:share", tabId: 0 },
       { type: "atc:share", tabId: -1 },
       { type: "atc:share", tabId: "7" },
+      { type: "atc:share", tabId: 7, site: 7 },
       { type: "atc:unshare" },
-      { type: "atc:unshare", context: "" },
+      { type: "atc:unshare", context: "ctx_1" },
+      { type: "atc:unshare", tabId: 7, context: "" },
       { type: "atc:activate", context: 7 },
       { type: "atc:keepalive", context: "ctx_1" },
       { type: "atc:keepalive", context: "ctx_1", enabled: "yes" },

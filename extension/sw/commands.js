@@ -6,7 +6,8 @@ import { withApproval } from "./approvals.js";
 import { send } from "./native.js";
 import { captureTab } from "./capture.js";
 import { setTabKeepAlive } from "./keepalive.js";
-import { runPageOp, setWatched } from "./page.js";
+import { runPageOp } from "./page.js";
+import { assertShared, stopSharing } from "./shared.js";
 
 /** A handler that needs the person's yes returns `{ question }`; `allowed` is the id of the one they said yes to. */
 const HANDLERS = {
@@ -20,12 +21,9 @@ const HANDLERS = {
   },
   screenshot: (tabId, p) => captureTab(tabId, { redact: p.redact === true }),
   page: (tabId, p, allowed) => runPageOp(tabId, p.op, allowed),
-  watch: async (tabId) => {
-    await setWatched(tabId, true);
-    return runPageOp(tabId, { op: "watch" });
-  },
+  watch: (tabId) => runPageOp(tabId, { op: "watch" }),
   unwatch: async (tabId) => {
-    await setWatched(tabId, false);
+    await stopSharing(tabId);
     await setTabKeepAlive(tabId, false).catch(() => undefined);
     return runPageOp(tabId, { op: "unwatch" });
   },
@@ -33,14 +31,19 @@ const HANDLERS = {
 };
 
 export async function runCommand(command) {
-  const handler = HANDLERS[command.action];
   try {
-    if (!handler) throw new Error(`unsupported command ${command.action}`);
-    const result = await withApproval(command, (allowed) => handler(command.tabId, command.payload || {}, allowed));
+    const result = await withApproval(command, (allowed) => perform(command, allowed));
     send({ type: "result", id: command.id, ok: true, result });
   } catch (error) {
     send({ type: "result", id: command.id, ok: false, ...describeError(error) });
   }
+}
+
+/** Runs again after the person's yes, so the tab must still be shared then. Ending a share always works. */
+async function perform({ action, tabId, payload = {} }, allowed) {
+  if (!Object.hasOwn(HANDLERS, action)) throw new Error(`unsupported command ${action}`);
+  if (action !== "unwatch") await assertShared(tabId, payload.url);
+  return HANDLERS[action](tabId, payload, allowed);
 }
 
 function describeError(error) {

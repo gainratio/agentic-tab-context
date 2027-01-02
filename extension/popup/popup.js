@@ -64,13 +64,13 @@ function permissionPattern(url) {
 
 /** Ask for site access inside the button click, before any other await. */
 async function ensureHostAccess(tab) {
-  if (!tab || !isHttpUrl(tab.url)) return false;
-  if (permissionPattern(tab.url) === null) return false;
+  const pattern = permissionPattern(tab?.url);
+  if (pattern === null) return false;
   if (chrome.permissions === undefined || typeof chrome.permissions.request !== "function") return true;
   try {
     // Share asks only for this origin. Screenshots use a separate, explicit
     // all-sites opt-in in the side panel because captureVisibleTab needs it.
-    return (await chrome.permissions.request({ origins: [permissionPattern(tab.url)] })) === true;
+    return (await chrome.permissions.request({ origins: [pattern] })) === true;
   } catch {
     return false;
   }
@@ -96,12 +96,6 @@ async function toggleTabKeepAlive() {
   showText(enabled ? "Keep-alive on — this tab will stay awake and signed in." : "Keep-alive off for this tab.");
 }
 
-async function pinActiveTab() {
-  const tab = await activeTab();
-  if (!tab?.id) return { ok: false, message: "No active tab is available." };
-  return request({ type: "atc:pin", tabId: tab.id });
-}
-
 function showText(text) {
   feedback.hidden = false;
   feedback.textContent = text;
@@ -115,20 +109,20 @@ function showFeedback(reply) {
   );
 }
 
+/** A sensitive site needs a second yes, here as in the side panel. */
 async function bindActiveTab() {
+  const tab = activeTabSnapshot ?? (await activeTab().catch(() => undefined));
+  const { sensitive, supported, category, site } = ATCState.classifyUrl(tab?.url);
+  if (!sensitive || !supported) return shareTab(tab, "");
+  ATCQuestion.shareSensitive(ATCState.hostOf(tab.url), category, () => void shareTab(tab, site));
+}
+
+/** Shares the tab this popup shows, even if another one came to the front meanwhile. */
+async function shareTab(tab, site) {
   bindButton.disabled = true;
-  try {
-    const tab = activeTabSnapshot ?? (await activeTab());
-    if (!(await ensureHostAccess(tab))) {
-      showText("Site access was not granted, so this tab was not shared.");
-      return;
-    }
-    showFeedback(await pinActiveTab());
-  } catch {
-    showFeedback({ ok: false, message: "Could not read the active tab. Reopen this popup." });
-  } finally {
-    bindButton.disabled = false;
-  }
+  if (await ensureHostAccess(tab)) showFeedback(await request({ type: "atc:pin", tabId: tab.id, site }));
+  else showText("Site access was not granted, so this tab was not shared.");
+  bindButton.disabled = false;
 }
 
 async function activeWindowId() {

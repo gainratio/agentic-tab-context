@@ -9,9 +9,10 @@ import { KEEPALIVE_ALARM, dropKeepAliveTab, isTabKeepAlive, pulseKeepAliveTabs, 
 import { runConnectedCommand, setCaptureConnection } from "./sw/lifecycle.js";
 import { sweepHostPermissions, sweepHostPermissionsAfterTabClosed } from "./sw/permissions.js";
 import { activateContext, connect, isConnected, pinTab, requestBindings, setContextKeepAlive, setMessageHandler, shareTab, unshareContext } from "./sw/native.js";
-import { runPageOp, setWatched, watchedTabs } from "./sw/page.js";
+import { runPageOp } from "./sw/page.js";
 import { broadcast, isOwnPage, openSidepanel } from "./sw/pages.js";
 import { parseSidepanelMessage } from "./sw/requests.js";
+import { share, sharedTabs, stopSharing } from "./sw/shared.js";
 import { forgetTab, replacedTab } from "./sw/tab-events.js";
 import { pushTabs } from "./sw/tabs.js";
 
@@ -38,14 +39,14 @@ async function start() {
   await pushTabs();
 }
 
-async function pinActiveTab(tabId) {
-  const reply = await pinTab(tabId);
+async function pinActiveTab({ tabId, site }) {
+  const reply = await share(tabId, site, pinTab);
   if (reply.ok) broadcastMembershipChanged();
   return reply;
 }
 
 async function reinjectWatch(tabId, change) {
-  if (change.status !== "loading" || !(await watchedTabs()).has(tabId)) return;
+  if (change.status !== "loading" || !(await sharedTabs()).has(tabId)) return;
   await runPageOp(tabId, { op: "watch" }).catch(() => undefined);
 }
 
@@ -83,8 +84,9 @@ async function handleSidepanelRequest(request) {
 }
 
 function sidepanelAction(request) {
-  if (request.type === "atc:share") return () => shareTab(request.tabId);
+  if (request.type === "atc:share") return () => share(request.tabId, request.site, shareTab);
   if (request.type === "atc:unshare") return async () => {
+    await stopSharing(request.tabId);
     const reply = await unshareContext(request.context);
     if (reply.ok) await sweepHostPermissions().catch(() => undefined);
     return reply;
@@ -111,7 +113,7 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
 });
 listen(chrome.tabs.onCreated, () => scheduleTabsChanged());
 const tabEventDeps = {
-  setWatched: (tabId, watched) => setWatched(tabId, watched),
+  stopSharing: (tabId) => stopSharing(tabId),
   dropKeepAlive: (tabId) => dropKeepAliveTab(tabId),
   sweepHostPermissions: (tabId) => sweepHostPermissionsAfterTabClosed(tabId),
   scheduleChanged: () => scheduleTabsChanged(),
@@ -126,7 +128,7 @@ for (const event of [chrome.tabs.onMoved, chrome.tabs.onAttached, chrome.tabs.on
 listen(chrome.tabs.onReplaced, (addedTabId, removedTabId) => void replacedTab(addedTabId, removedTabId, tabEventDeps));
 
 async function handlePopupMessage(message) {
-  if (message?.type === "atc:pin") return pinActiveTab(message.tabId);
+  if (message?.type === "atc:pin") return pinActiveTab(message);
   if (message?.type === "atc:status") {
     if (!isConnected()) void start();
     return chrome.storage.session.get(["atcHost", "atcDaemon"]);

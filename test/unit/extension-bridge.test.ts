@@ -89,7 +89,7 @@ let host: FakeHost;
 function daemon(): { service: DaemonService; registry: ContextRegistry } {
   const paths = resolvePaths({ ATC_HOME: dir });
   const registry = new ContextRegistry({ statePath: paths.state });
-  const service = new DaemonService({ registry, paths, env: { ATC_ALLOW_AGENT_BIND: "1" }, extensionBridge: bridge, extensionDriver: driver, driverFactory: () => driver });
+  const service = new DaemonService({ registry, paths, env: {}, extensionBridge: bridge, extensionDriver: driver, driverFactory: () => driver });
   return { service, registry };
 }
 
@@ -249,33 +249,31 @@ describe("ExtensionBridge", () => {
     await expect(bridge.dispatch(TAB, "location")).rejects.toMatchObject({ code: "ACTION_FAILED" });
   });
 
-  it("closes disconnected daemon contexts once and starts capture when rebound", async () => {
+  it("closes disconnected daemon contexts once, and a tab has to be shared again afterwards", async () => {
     await connectBrowser();
     const { service, registry } = daemon();
-    const binding = service.handle({ method: "bind", params: { tab: TAB } });
+    const sharing = service.shareFromExtension(TAB);
     await host.answer({ ok: true });
-    const bound = await binding;
-    if (!bound.ok || typeof bound.context !== "string") throw new Error("binding did not create a context");
-    const session = registry.session(bound.context);
-    if (session === undefined) throw new Error("binding did not create a session");
+    const context = await sharing;
+    const session = registry.session(context);
+    if (session === undefined) throw new Error("sharing did not create a session");
     let closed = 0;
     driver.onDisconnect(session, () => (closed += 1));
     host.socket.destroy();
     await until(() => bridge.connected().length === 0);
     expect(closed).toBe(1);
-    expect(registry.get(bound.context)?.status).toBe("closed");
+    expect(registry.get(context)?.status).toBe("closed");
     expect(registry.current).toBeNull();
-    expect(await service.handle({ method: "inspect", params: { context: bound.context } })).toMatchObject({ ok: false, error: "CONTEXT_CLOSED" });
+    expect(await service.handle({ method: "inspect", params: { context } })).toMatchObject({ ok: false, error: "CONTEXT_CLOSED" });
     await connectBrowser();
-    const rebinding = service.handle({ method: "bind", params: { tab: TAB } });
+    expect(await service.handle({ method: "bind", params: { tab: TAB } })).toMatchObject({ ok: false, error: "TAB_NOT_SHARED" });
+    const again = service.shareFromExtension(TAB);
     expect(await host.answer({ ok: true })).toMatchObject({ action: "watch", tabId: 7 });
-    const rebound = await rebinding;
-    expect(rebound).toMatchObject({ ok: true, reused: false });
-    expect(rebound.ok && rebound.context).not.toBe(bound.context);
+    expect(await again).not.toBe(context);
     expect(closed).toBe(1);
   });
 
-  it("opens and rebinds one extension context without duplicating live tabs", async () => {
+  it("finds one shared tab again with open and bind, without duplicating it", async () => {
     await connectBrowser();
     const commands: Json[] = [];
     host.commandHandler = (command) => {
@@ -283,13 +281,13 @@ describe("ExtensionBridge", () => {
       host.send({ type: "result", id: command.id, ok: true, result: { url: "http://localhost:3000/app", title: "My App", aria: "" } });
     };
     const { service, registry } = daemon();
-    const opened = await service.handle({ method: "open", params: { browser: "extension" } });
-    if (!opened.ok || typeof opened.context !== "string") throw new Error("extension open failed");
-    expect(await service.handle({ method: "bind", params: { tab: TAB } })).toMatchObject({ ok: true, context: opened.context, reused: true });
-    expect(registry.get(opened.context)).toMatchObject({ source: "extension", tabId: TAB, browser: "chromium" });
-    expect(await service.handle({ method: "open", params: { browser: "extension" } })).toMatchObject({ ok: true, context: opened.context, reused: true });
+    expect(await service.handle({ method: "open", params: { browser: "extension" } })).toMatchObject({ ok: false, error: "TAB_NOT_SHARED" });
+    const context = await service.shareFromExtension(TAB);
+    expect(await service.handle({ method: "bind", params: { tab: TAB } })).toMatchObject({ ok: true, context, reused: true });
+    expect(registry.get(context)).toMatchObject({ source: "extension", tabId: TAB, browser: "chromium" });
+    expect(await service.handle({ method: "open", params: { browser: "extension" } })).toMatchObject({ ok: true, context, reused: true });
     const listed = await service.handle({ method: "tabs", params: {} });
-    expect(listed.ok && listed.tabs).toEqual([expect.objectContaining({ tabId: TAB, context: opened.context, source: "extension" })]);
+    expect(listed.ok && listed.tabs).toEqual([expect.objectContaining({ tabId: TAB, context, source: "extension" })]);
     expect(registry.openSessions()).toHaveLength(1);
     expect(commands.filter((command) => command.action === "watch")).toHaveLength(1);
   });

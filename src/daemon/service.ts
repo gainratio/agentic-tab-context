@@ -45,7 +45,7 @@ export class DaemonService {
     this.now = deps.now ?? (() => new Date());
     this.audit = new AuditTrail(deps.paths.auditLog, this.now);
     this.binder = new TabBinder({
-      ...deps, env: this.env, now: this.now, drivers: this.drivers, driverFor: (browser) => this.driverFor(browser),
+      ...deps, now: this.now, drivers: this.drivers, driverFor: (browser) => this.driverFor(browser),
       attach: (id, driver, session) => this.attach(id, driver, session),
       onKeepAlive: (id, reused) => this.enableBoundKeepAlive(id, reused), audit: this.audit,
     });

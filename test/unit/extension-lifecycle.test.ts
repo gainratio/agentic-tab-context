@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
@@ -9,7 +9,7 @@ function source(name: string): string {
 }
 
 function workerHarness() {
-  const data: Record<string, unknown> = { atcWatched: [] };
+  const data: Record<string, unknown> = {};
   const capturing = new Set<number>();
   const results: Record<string, unknown>[] = [];
   let unwatchGate = Promise.resolve();
@@ -37,17 +37,14 @@ function workerHarness() {
     connect: async () => undefined, isConnected: () => true, pushTabs: async () => { pushes += 1; },
     send: (message: Record<string, unknown>) => results.push(message),
   });
-  vm.runInContext(source("sw/page.js"), context);
-  vm.runInContext(source("sw/keepalive.js"), context);
-  vm.runInContext(source("sw/permissions.js"), context);
-  vm.runInContext(source("sw/tab-events.js"), context);
-  vm.runInContext(`globalThis.runCommand = async (message) => {
-    await setWatched(message.tabId, true);
-    await runPageOp(message.tabId, {op:"watch"});
-  };`, context);
-  if (existsSync(join(import.meta.dirname, "../../extension/sw/lifecycle.js"))) vm.runInContext(source("sw/lifecycle.js"), context);
-  vm.runInContext(`${source("service-worker.js")}\nglobalThis.reinject = reinjectWatch;`, context);
+  for (const file of ["sidepanel/state.js", "sw/refusal.js", "sw/shared.js", "sw/page-files.js", "sw/page.js", "sw/pages.js", "sw/keepalive.js", "sw/permissions.js", "sw/tab-events.js"]) {
+    vm.runInContext(source(file), context);
+  }
+  vm.runInContext(`globalThis.runCommand = (message) => runPageOp(message.tabId, {op:"watch"});`, context);
+  vm.runInContext(source("sw/lifecycle.js"), context);
+  vm.runInContext(`${source("service-worker.js")}\nglobalThis.reinject = reinjectWatch; globalThis.shareTab = (id) => share(id, "", async () => ({ ok: true }));`, context);
   return { message: (message: Record<string, unknown>) => handler(message), data, capturing, results,
+    share: context.shareTab as (id: number) => Promise<unknown>,
     fire: (name: string, ...args: unknown[]) => listeners.get(name)?.(...args),
     pushes: () => pushes,
     reinject: context.reinject as (id: number, change: { status: string }) => Promise<void>,
@@ -73,7 +70,7 @@ function nativeHarness() {
   return { api, disconnect: () => disconnect(), messages, data };
 }
 
-describe("extension capture after connection loss", () => {
+describe("sharing and capture after connection loss", () => {
   it("notifies the worker when the native port disconnects and preserves host errors", async () => {
     const h = nativeHarness();
     await h.api.connect();
@@ -83,25 +80,34 @@ describe("extension capture after connection loss", () => {
     expect(h.messages).toEqual([{ type: "daemon", connected: false }]);
   });
 
-  it("clears watched membership and active capture when the daemon disconnects", async () => {
+  it("ends sharing and capture when the daemon disconnects", async () => {
     const h = workerHarness();
     await h.message({ type: "daemon", connected: true });
+    await h.share(7);
     await h.message({ type: "command", id: 1, tabId: 7, action: "watch" });
     expect([...h.capturing]).toEqual([7]);
     await h.message({ type: "daemon", connected: false });
-    expect(h.data.atcWatched).toEqual([]);
+    expect(h.data.atcShared).toEqual([]);
     expect([...h.capturing]).toEqual([]);
     await h.reinject(7, { status: "loading" });
     expect([...h.capturing]).toEqual([]);
   });
 
-  it("rejects stale watch commands while disconnected and accepts a fresh binding after reconnect", async () => {
+  it("starts every connection with nothing shared, even if the worker was restarted in between", async () => {
+    const h = workerHarness();
+    h.data.atcShared = [[7, ""]]; // Left over: a restarted worker never hears that the old connection ended.
+    await h.message({ type: "daemon", connected: true });
+    expect(h.data.atcShared).toEqual([]);
+  });
+
+  it("rejects stale watch commands while disconnected and accepts a fresh share after reconnect", async () => {
     const h = workerHarness();
     await h.message({ type: "daemon", connected: false });
     await h.message({ type: "command", id: 2, tabId: 7, action: "watch" });
     expect([...h.capturing]).toEqual([]);
     expect(h.results).toContainEqual(expect.objectContaining({ id: 2, ok: false }));
     await h.message({ type: "daemon", connected: true });
+    await h.share(7);
     await h.message({ type: "command", id: 3, tabId: 7, action: "watch" });
     expect([...h.capturing]).toEqual([7]);
   });
@@ -109,6 +115,7 @@ describe("extension capture after connection loss", () => {
   it("rejects a command admitted before a disconnect even after a fast reconnect", async () => {
     const h = workerHarness();
     await h.message({ type: "daemon", connected: true });
+    await h.share(7);
     const stale = h.message({ type: "command", id: 4, tabId: 7, action: "watch" });
     const lost = h.message({ type: "daemon", connected: false });
     const reconnected = h.message({ type: "daemon", connected: true });
@@ -120,17 +127,19 @@ describe("extension capture after connection loss", () => {
   it("finishes capture cleanup before commands from a reconnected daemon run", async () => {
     const h = workerHarness();
     await h.message({ type: "daemon", connected: true });
+    await h.share(7);
     await h.message({ type: "command", id: 5, tabId: 7, action: "watch" });
     let release!: () => void;
     h.blockUnwatch(new Promise((resolve) => { release = resolve; }));
     const lost = h.message({ type: "daemon", connected: false });
     const reconnected = h.message({ type: "daemon", connected: true });
-    const binding = h.message({ type: "command", id: 6, tabId: 8, action: "watch" });
-    await expect.poll(() => h.data.atcWatched).toEqual([]);
+    const next = h.message({ type: "command", id: 6, tabId: 8, action: "watch" });
+    await expect.poll(() => h.data.atcShared).toEqual([]);
     expect([...h.capturing]).toEqual([7]);
     release();
-    await Promise.all([lost, reconnected, binding]);
-    expect([...h.capturing]).toEqual([8]);
+    await Promise.all([lost, reconnected, next]);
+    expect([...h.capturing]).toEqual([]);
+    expect(h.results).toEqual([]);
   });
 });
 

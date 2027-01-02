@@ -46,6 +46,7 @@ export function launchWithExtension(userDataDir: string, extensionDir = EXTENSIO
   });
 }
 
+/** `access` is the site access the person has given already; the browser's own prompt can't be clicked in a hidden window. */
 export async function openWorld(options: { access?: string[]; extensionDir?: string } = {}): Promise<World> {
   const home = mkdtempSync(join(tmpdir(), "atc-w-"));
   const userDataDir = mkdtempSync(join(tmpdir(), "atc-wp-"));

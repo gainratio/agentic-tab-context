@@ -14,24 +14,24 @@ describe("tab replacement reconciliation (S-20)", () => {
   it("forgets the removed tab, stops capture, and drops its permissions", async () => {
     const calls: string[] = [];
     const deps = {
-      setWatched: async (id: number, watched: boolean) => calls.push(`watch:${id}:${String(watched)}`),
+      stopSharing: async (id: number) => calls.push(`unshare:${id}`),
       dropKeepAlive: async (id: number) => calls.push(`keepalive:${id}`),
       sweepHostPermissions: async (id: number) => calls.push(`sweep:${id}`),
       scheduleChanged: () => calls.push("changed"),
     };
     await load().replacedTab(50, 40, deps);
-    expect(calls).toEqual(["watch:40:false", "keepalive:40", "sweep:40", "changed"]);
+    expect(calls).toEqual(["unshare:40", "keepalive:40", "sweep:40", "changed"]);
   });
 
   it("does not claim the replacement tab as shared", async () => {
     const calls: string[] = [];
     const deps = {
-      setWatched: async (id: number) => calls.push(`watch:${id}`),
+      stopSharing: async (id: number) => calls.push(`unshare:${id}`),
       dropKeepAlive: async (id: number) => calls.push(`keepalive:${id}`),
       sweepHostPermissions: async (id: number) => calls.push(`sweep:${id}`),
       scheduleChanged: () => calls.push("changed"),
     };
     await load().replacedTab(999, 40, deps);
-    expect(calls.join(",")).not.toContain("watch:999");
+    expect(calls.join(",")).not.toContain("999");
   });
 });

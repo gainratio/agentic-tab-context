@@ -14,6 +14,8 @@ import { DaemonService } from "../../src/daemon/service.js";
 import { filterTabs, selectTabToBind } from "../../src/daemon/tabs.js";
 import { FakeDriver, sequenceRandom } from "../helpers/fake-driver.js";
 
+const AML = "ext:chrome-0a1b2c3d:102";
+const AML_TAB: LiveTab = { tabId: AML, browser: "chrome", source: "extension", url: "http://localhost:5182/screen", title: "AML-Filter", active: false };
 const TABS: readonly LiveTab[] = [
   { tabId: "ext:chrome-0a1b2c3d:101", browser: "chrome", source: "extension", url: "http://localhost:5181/", title: "EdgeReco", active: true },
   { tabId: "macos:safari:1:1", browser: "safari", source: "macos", url: "http://localhost:5182/screen", title: "AML-Filter", active: true },
@@ -67,7 +69,7 @@ describe("filterTabs & selectTabToBind", () => {
   });
 });
 
-describe("binding through the daemon", () => {
+describe("binding a shared tab through the daemon", () => {
   let home: string;
   let service: DaemonService;
   let live: FakeLiveDriver;
@@ -75,34 +77,30 @@ describe("binding through the daemon", () => {
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "atc-bind-"));
     const paths = resolvePaths({ ATC_HOME: home });
-    live = new FakeLiveDriver(TABS.filter((t) => t.source === "macos"));
+    live = new FakeLiveDriver([AML_TAB]);
     const registry = new ContextRegistry({ statePath: paths.state, random: sequenceRandom([0x0010, 0x0020]) });
-    service = new DaemonService({ registry, paths, env: {}, macosDriver: live, driverFactory: (b) => new FakeDriver(b) });
+    const macosTabs = (): Promise<LiveTab[]> => Promise.resolve(TABS.filter((t) => t.source === "macos"));
+    service = new DaemonService({ registry, paths, env: {}, extensionDriver: live, macosTabs, driverFactory: (b) => new FakeDriver(b) });
   });
 
   afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-  it("binds the matching open tab without retargeting, and drives it when --use is explicit", async () => {
-    expect(await service.handle({ method: "bind", params: { query: "aml-filter" } })).toMatchObject({
+  it("finds it without retargeting, and drives it when --use is explicit", async () => {
+    await service.shareFromExtension(AML);
+    expect(await service.handle({ method: "bind", params: { title: "aml-filter", browser: "chrome" } })).toMatchObject({
       ok: true,
       context: "ctx_0010",
-      tabId: "macos:safari:1:1",
-      source: "macos",
+      tabId: AML,
+      source: "extension",
       current: false,
-      reused: false,
+      reused: true,
     });
-    expect(await service.handle({ method: "bind", params: { query: "aml-filter", use: true } })).toMatchObject({
+    expect(await service.handle({ method: "bind", params: { tab: AML, use: true } })).toMatchObject({
       context: "ctx_0010",
       current: true,
     });
-    expect(live.bound).toEqual(["macos:safari:1:1"]);
+    expect(live.bound).toEqual([AML]);
     expect(await service.handle({ method: "inspect", params: {} })).toMatchObject({ ok: true, context: "ctx_0010" });
-  });
-
-  it("reuses the existing context when the same tab is bound again", async () => {
-    await service.handle({ method: "bind", params: { query: "aml-filter" } });
-    expect(await service.handle({ method: "bind", params: { tab: "macos:safari:1:1" } })).toMatchObject({ context: "ctx_0010", reused: true });
-    expect(live.bound).toHaveLength(1);
   });
 
   it("does not identify an extension tab by an unrelated managed context's URL", async () => {
@@ -112,13 +110,13 @@ describe("binding through the daemon", () => {
     const extension = new FakeLiveDriver(TABS.filter((tab) => tab.source === "extension"));
     const tab = TABS[0];
     if (tab === undefined) throw new Error("extension fixture is missing");
-    service = new DaemonService({ registry, paths, env: { ATC_ALLOW_AGENT_BIND: "1" }, extensionDriver: extension, driverFactory: () => managed });
+    service = new DaemonService({ registry, paths, env: {}, extensionDriver: extension, driverFactory: () => managed });
     const opened = await service.handle({ method: "open", params: { browser: "chrome" } });
     await service.handle({ method: "goto", params: { url: tab.url } });
-    const bound = await service.handle({ method: "bind", params: { tab: tab.tabId } });
-    expect(bound).toMatchObject({ ok: true, source: "extension", reused: false });
-    expect(bound.ok && bound.context).not.toBe(opened.ok && opened.context);
-    await service.handle({ method: "click", params: { context: String(bound.context), target: { kind: "text", text: "Submit" } } });
+    const shared = await service.shareFromExtension(tab.tabId);
+    expect(shared).not.toBe(opened.ok && opened.context);
+    expect(await service.handle({ method: "bind", params: { tab: tab.tabId } })).toMatchObject({ context: shared, source: "extension" });
+    await service.handle({ method: "click", params: { context: shared, target: { kind: "text", text: "Submit" } } });
     expect(extension.bound).toEqual([tab.tabId]);
     expect(managed.calls.filter((call) => call.method === "click")).toHaveLength(0);
     expect(extension.calls.filter((call) => call.method === "click")).toHaveLength(1);
@@ -150,7 +148,7 @@ describe("binding through the daemon", () => {
     expect(managed.bound).toHaveLength(0);
   });
 
-  it("deduplicates concurrent binds to the same stable tab", async () => {
+  it("makes one context when the same tab is shared twice at once", async () => {
     let release = (): void => undefined;
     let started = (): void => undefined;
     const pending = new Promise<void>((resolve) => { release = resolve; });
@@ -163,29 +161,26 @@ describe("binding through the daemon", () => {
       await pending;
       return originalBind(tabId);
     };
-    const first = service.handle({ method: "bind", params: { tab: "macos:safari:1:1" } });
+    const first = service.shareFromExtension(AML);
     await entered;
-    const second = service.handle({ method: "bind", params: { tab: "macos:safari:1:1" } });
+    const second = service.shareFromExtension(AML);
     await new Promise<void>((resolve) => setImmediate(resolve));
     const beforeRelease = entries;
     release();
-    const [a, b] = await Promise.all([first, second]);
     expect(beforeRelease).toBe(1);
-    expect(a).toMatchObject({ ok: true, reused: false });
-    expect(b).toMatchObject({ ok: true, reused: true });
-    expect(a.ok && a.context).toBe(b.ok && b.context);
-    expect(live.bound).toEqual(["macos:safari:1:1"]);
+    expect(await first).toBe(await second);
+    expect(live.bound).toEqual([AML]);
   });
 
   it("marks the context closed when the live tab goes away", async () => {
-    await service.handle({ method: "bind", params: { query: "aml-filter" } });
+    await service.shareFromExtension(AML);
     live.disconnect(live.sessionIds()[0] ?? "");
     expect(await service.handle({ method: "inspect", params: {} })).toMatchObject({ ok: false, error: "NO_CURRENT_CONTEXT" });
   });
 
   it("doctor reports what is reachable and what to do next", async () => {
     const report = await service.handle({ method: "doctor", params: {} });
-    expect(report).toMatchObject({ ok: true, liveTabs: { extension: 0, macos: 2, managed: 0 } });
+    expect(report).toMatchObject({ ok: true, liveTabs: { extension: 1, macos: 2, managed: 0 } });
     expect(String((report as unknown as { nextSteps: string[] }).nextSteps[0])).toMatch(/atc setup/);
   });
 });

@@ -75,8 +75,6 @@ const HAPPY: ReadonlyArray<readonly [string, string[], unknown]> = [
     ["screenshot", "--out", "/tmp/a.png", "--allow-outside"],
     { method: "screenshot", params: { out: "/tmp/a.png", allowOutside: true } },
   ],
-  ["confirm", ["confirm", "cfm_0123abcd"], { method: "confirm", params: { id: "cfm_0123abcd" } }],
-  ["deny", ["deny", "cfm_0123abcd"], { method: "deny", params: { id: "cfm_0123abcd" } }],
   ["audit", ["audit"], { method: "audit", params: {} }],
   ["audit limit", ["audit", "5"], { method: "audit", params: { limit: 5 } }],
   ["console", ["console"], { method: "console", params: {} }],
@@ -159,6 +157,8 @@ describe("parseArgs happy paths", () => {
 
 const INVALID: ReadonlyArray<readonly [string, string[], RegExp]> = [
   ["unknown command", ["frobnicate"], /unknown command "frobnicate"/],
+  ["an answer in the person's place", ["confirm", "cfm_0123abcd"], /unknown command "confirm"/],
+  ["a no in the person's place", ["deny", "cfm_0123abcd"], /unknown command "deny"/],
   ["ping is not a CLI command", ["ping"], /unknown command "ping"/],
   ["help with extra args", ["help", "goto"], /help: unexpected argument "goto"/],
   ["unknown flag", ["list", "--verbose"], /list: unknown flag --verbose/],
