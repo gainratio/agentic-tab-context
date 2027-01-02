@@ -52,7 +52,7 @@ export function parseSidepanelMessage(message) {
 function parseKnownMessage(message) {
   if (message.type === "atc:bindings") return { type: "atc:bindings" };
   if (message.type === "atc:share") return parseShareMessage(message);
-  if (message.type === "atc:unshare") return parseContextMessage("atc:unshare", message);
+  if (message.type === "atc:unshare") return parseUnshareMessage(message);
   if (message.type === "atc:activate") return parseContextMessage("atc:activate", message);
   if (message.type === "atc:keepalive") return parseKeepaliveMessage(message);
   if (message.type === "atc:open-sidepanel") return parseOpenSidepanelMessage(message);
@@ -64,8 +64,13 @@ function parseKeepaliveMessage(message) {
   return { type: "atc:keepalive", context: message.context, enabled: message.enabled };
 }
 
-function parseShareMessage(message) {
-  return isPositiveId(message.tabId) ? { type: "atc:share", tabId: message.tabId } : undefined;
+/** `site` is the sensitive site the person was asked about. */
+function parseShareMessage({ tabId, site = "" }) {
+  return isPositiveId(tabId) && typeof site === "string" ? { type: "atc:share", tabId, site } : undefined;
+}
+
+function parseUnshareMessage({ tabId, context }) {
+  return isPositiveId(tabId) && isContext(context) ? { type: "atc:unshare", tabId, context } : undefined;
 }
 
 function parseContextMessage(type, message) {

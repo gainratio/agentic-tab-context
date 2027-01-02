@@ -1,7 +1,7 @@
 /**
- * Sanitized, append-only audit trail for shared-tab, binding, confirmation, and
- * action operations (S-12/S-13). It intentionally records identifiers and
- * risk/outcome metadata, never typed values, page text, or raw URLs.
+ * Sanitized, append-only audit trail for shared-tab, binding, and action
+ * operations (S-12/S-13). It intentionally records identifiers, outcomes and the
+ * target that was asked for, never typed values, what the page shows, or raw URLs.
  */
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -14,9 +14,6 @@ export type AuditEvent =
   | "open"
   | "activate"
   | "close"
-  | "confirmation_required"
-  | "confirm"
-  | "deny"
   | "action";
 
 export interface AuditEntry {
@@ -25,16 +22,19 @@ export interface AuditEntry {
   event: AuditEvent;
   context?: string;
   method?: string;
-  risk?: string;
   outcome?: string;
   host?: string;
   source?: string;
-  confirmation?: string;
   target?: string;
   effect?: string;
+  /** The person allowed this action in their browser. */
+  approved?: true;
 }
 
 const MAX_FIELDS = 240;
+/** Entries in one answer, unless fewer are asked for, and the most there can be. */
+const DEFAULT_LIMIT = 100;
+const MAX_LIMIT = 1000;
 
 export class AuditTrail {
   constructor(
@@ -53,11 +53,9 @@ export class AuditTrail {
   }
 
   /** Most recent entries first, bounded by `limit`. */
-  read(limit = 100): AuditEntry[] {
-    const text = readRaw(this.path);
-    if (text === undefined) return [];
-    const lines = text.split("\n").slice(-Math.max(1, Math.min(limit, 1000)));
-    return lines.map(parseEntry).filter((entry): entry is AuditEntry => entry !== undefined).reverse();
+  read(limit = DEFAULT_LIMIT): AuditEntry[] {
+    const newestFirst = (readRaw(this.path) ?? "").trimEnd().split("\n").reverse();
+    return newestFirst.slice(0, Math.min(limit, MAX_LIMIT)).map(parseEntry).filter((entry): entry is AuditEntry => entry !== undefined);
   }
 }
 
@@ -78,7 +76,7 @@ function parseEntry(line: string): AuditEntry | undefined {
   }
 }
 
-const FIELDS = ["context", "method", "risk", "outcome", "host", "source", "confirmation", "target", "effect"] as const;
+const FIELDS = ["context", "method", "outcome", "host", "source", "target", "effect"] as const;
 
 function sanitize(entry: Omit<AuditEntry, "at">): Omit<AuditEntry, "at"> {
   const out: Omit<AuditEntry, "at"> = { workspaceId: clean(entry.workspaceId) || "default", event: entry.event };
@@ -86,6 +84,7 @@ function sanitize(entry: Omit<AuditEntry, "at">): Omit<AuditEntry, "at"> {
     const value = entry[field];
     if (value !== undefined) out[field] = clean(value);
   }
+  if (entry.approved === true) out.approved = true;
   return out;
 }
 

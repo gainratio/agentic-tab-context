@@ -216,6 +216,8 @@ it("renders shared contexts, counts, active target, badges, and filters", async 
   const page = await sidepanel();
   expect(await page.locator("#shared-count").innerText()).toBe("2");
   expect(await page.locator("#shared-count-sr").innerText()).toBe("2 tabs shared");
+  expect(await page.locator("#shared-summary").innerText())
+    .toBe("Your assistant can see the title and address of every open tab. It can read or use a page only after you share that tab.");
   expect(await page.locator("#active-target").innerText()).toContain("Inbox (4)");
   expect(await page.locator("#tab-list .tab-row").count()).toBe(9);
 
@@ -395,6 +397,7 @@ it("toggles Keep alive on a shared row and surfaces Sign-in needed when expired"
   const page = await sidepanel();
   const btn = row(page, 8).locator("[data-keepalive-tab]");
   expect(await btn.getAttribute("aria-pressed")).toBe("false");
+  expect(await btn.getAttribute("title")).toContain("once a minute");
 
   await btn.click();
   await waitForVisible(row(page, 8).locator(".badge-keepalive"));

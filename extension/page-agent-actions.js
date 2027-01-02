@@ -1,11 +1,12 @@
 /** Keypress and file-upload actions for the page agent. Kept out of
  * page-agent.js so each source file stays inside the project's size gate. */
 globalThis.__atcActions = {
-  press(agent, op) {
+  press(agent, op, allowed) {
     const key = this.key(op.key);
     if (key === "") return { ok: false, error: "INVALID_ARGUMENT", message: `unsupported key ${JSON.stringify(String(op.key || ""))}` };
-    const active = document.activeElement;
-    const target = active && active !== document.body ? active : document.body;
+    const target = agent.focused();
+    const held = globalThis.__atcRisk.hold(agent, op, target, allowed);
+    if (held) return held;
     const init = { key, bubbles: true, cancelable: true };
     const notPrevented = target.dispatchEvent(new KeyboardEvent("keydown", init));
     this.pressDefault(key, target, notPrevented);
@@ -30,92 +31,34 @@ globalThis.__atcActions = {
     const next = focusable[(focusable.indexOf(target) + 1) % focusable.length];
     if (next) next.focus();
   },
-  upload(agent, op) {
-    const picked = agent.pick(op.target, op.label);
+  upload(agent, op, allowed) {
+    const picked = globalThis.__atcMatch.pick(agent, op.target, op.label);
     if (!picked.element) return { ok: false, ...picked };
     const el = picked.element;
-    if (!el || el.tagName !== "INPUT" || el.type !== "file") return { ok: false, error: "ACTION_FAILED", message: "target is not a file input" };
+    if (el.tagName !== "INPUT" || el.type !== "file") return { ok: false, error: "ACTION_FAILED", message: "target is not a file input" };
+    const held = globalThis.__atcRisk.hold(agent, op, el, allowed);
+    if (held) return held;
+    const control = agent.control(el);
+    el.files = this.fileList(op.files);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return { ok: true, matched: 1, control };
+  },
+  fileList(files) {
     const transfer = new DataTransfer();
-    for (const entry of op.files || []) {
+    for (const entry of files) {
       const bytes = Uint8Array.from(atob(entry.base64), (char) => char.charCodeAt(0));
       transfer.items.add(new File([bytes], entry.name, { type: entry.type || "application/octet-stream" }));
     }
-    el.files = transfer.files;
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-    return { ok: true, matched: 1 };
+    return transfer.files;
   },
-
-  destructiveName: /\b(delete|remove|destroy|discard|drop|erase|purge|reset|revoke|deactivate|unsubscribe|sign out|log out|logout|signout|pay|purchase|buy|checkout|place order|transfer|send|submit|publish|post|invite|approve|confirm|accept|archive|cancel (subscription|plan|order|booking|account)|change password|update password|turn off)\b/i,
-  risk(agent, op) {
-    if (op.action === "navigate") {
-      const state = this.formState(agent);
-      return state.dirty
-        ? { ok: true, risk: "commit", summary: `navigate away from ${state.fields} unsaved form field(s)` }
-        : { ok: true, risk: "read", summary: "navigate" };
-    }
-    if (op.action === "press") {
-      const risk = this.pressRisk(agent, op.key);
-      return risk === undefined ? { ok: true, risk: "read", summary: "press key" } : { ok: true, ...risk };
-    }
-    if (op.action === "upload") return this.uploadRisk(agent, op);
-    return this.targetRisk(agent, op);
-  },
-  uploadRisk(agent, op) {
-    const picked = agent.pick(op.target, op.label);
-    if (!picked.element) return { ok: false, ...picked };
-    if (!picked.element || picked.element.tagName !== "INPUT" || picked.element.type !== "file") {
-      return { ok: false, error: "ACTION_FAILED", message: "target is not a file input", matched: 1 };
-    }
-    return { ok: true, risk: "commit", summary: "upload a local file to the page" };
-  },
-  targetRisk(agent, op) {
-    const picked = agent.pick(op.target, op.label);
-    if (!picked.element) return { ok: false, ...picked };
-    const el = picked.element;
-    if (agent.disabled(el)) return { ok: false, error: "ELEMENT_DISABLED", message: `${op.label} is disabled`, matched: 1 };
-    if (op.action === "type" && agent.password(el)) {
-      return { ok: true, risk: "commit", summary: "type into a password, one-time-code, or payment field" };
-    }
-    const click = op.action === "click" ? this.clickRisk(agent, el) : undefined;
-    return click === undefined ? this.inputRisk(op) : { ok: true, ...click };
-  },
-  inputRisk(op) {
-    return { ok: true, risk: op.action === "type" || op.action === "select" ? "input" : "read", summary: op.label || op.action };
-  },
-  clickRisk(agent, el) {
-    const name = (agent.name(el) || agent.text(el)).slice(0, 160);
-    if (el.tagName === "INPUT" && el.type === "file") return { risk: "commit", summary: `upload via ${JSON.stringify(name || "file input")}` };
-    if (this.destructiveName.test(name)) return { risk: "commit", summary: `click destructive control ${JSON.stringify(name)}` };
-    if (this.submitControl(el)) return { risk: "commit", summary: `submit a form via ${JSON.stringify(name || "submit control")}` };
-    return undefined;
-  },
-  submitControl(el) {
-    if (el.tagName === "INPUT") return el.type === "submit" || el.type === "image";
-    if (el.tagName === "BUTTON") {
-      const type = (el.getAttribute("type") || "submit").toLowerCase();
-      return type === "submit" && el.form !== null;
-    }
-    return false;
-  },
-  pressRisk(agent, key) {
-    const active = document.activeElement;
-    if (!active || active === document.body || active.nodeType !== 1) return undefined;
-    if (key !== "Enter" && key !== " ") return undefined;
-    if (active.closest("form") !== null) return { risk: "commit", summary: "submit the focused form with the keyboard" };
-    if (active.tagName === "BUTTON" || active.tagName === "A") {
-      return { risk: "commit", summary: "activate the focused control with the keyboard" };
-    }
-    return undefined;
-  },
-  formState(agent) {
-    let dirty = 0;
-    for (const el of agent.elements(document)) if (this.fieldDirty(el)) dirty += 1;
-    return { dirty: dirty > 0, fields: dirty };
+  /** How many fields hold something typed that leaving the page would lose. */
+  unsaved(agent) {
+    return { fields: agent.elements(document).filter((el) => this.fieldDirty(el)).length };
   },
   fieldDirty(el) {
-    if (!el || !["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return false;
-    if (el.disabled) return false;
+    if (!["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.disabled) return false;
+    if (el.type === "search" || el.closest("[role=search],search")) return false;
     if (el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio")) return el.checked !== el.defaultChecked;
     if (el.tagName === "INPUT" && el.type === "file") return Boolean(el.files && el.files.length > 0);
     if (el.tagName === "SELECT") {

@@ -14,13 +14,18 @@ beforeAll(async () => {
 afterEach(async () => Promise.all(pages.splice(0).map((page) => page.close())));
 afterAll(async () => browser?.close());
 
+/** What the popup asked the worker for, oldest first, and the tab that is in front now. */
+declare const fixture: { sent: Array<{ type: string; tabId?: number; enabled?: boolean }>; inFront: { id: number; title: string; url: string } };
+
 async function popup(rejectPin = false): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 320, height: 340 } });
   pages.push(page);
   await page.addInitScript(({ rejectPin }) => {
+    Object.defineProperty(globalThis, "fixture", { value: { sent: [], inFront: { id: 7, title: "Fixture tab", url: "https://example.test/" } } });
     Object.defineProperty(globalThis, "chrome", { value: {
-      tabs: { query: async () => [{ id: 7, title: "Fixture tab", url: "https://example.test/" }] },
+      tabs: { query: async () => [fixture.inFront] },
       runtime: { sendMessage: async (message: { type: string; enabled?: boolean }) => {
+        fixture.sent.push(message);
         if (message.type === "atc:status") return { atcDaemon: true };
         if (message.type === "atc:tab-keepalive-status") return { ok: true, keepAlive: false };
         if (message.type === "atc:tab-keepalive") return { ok: true, keepAlive: Boolean(message.enabled) };
@@ -52,6 +57,18 @@ it("explains toolbar usage when opened as a file without extension APIs", async 
   expect(Math.abs(card!.x + card!.width / 2 - 550)).toBeLessThan(2);
 });
 
+it("shows that nothing can be shared while atc is shut down", async () => {
+  const page = await popup();
+  const button = page.locator("#bind-btn");
+  const opacity = async (): Promise<number> => Number(await button.evaluate((el) => getComputedStyle(el).opacity));
+  expect(await opacity()).toBe(1);
+
+  await page.evaluate("applyStatus({ atcDaemon: false, atcHost: 'connected' })");
+  expect(await page.locator("#status-text").innerText()).toContain("any atc command starts it again");
+  expect(await button.isDisabled()).toBe(true);
+  expect(await opacity()).toBeLessThan(1);
+});
+
 it("announces status and binding feedback, and works from the keyboard", async () => {
   const page = await popup();
   expect(await page.locator("#status-text").getAttribute("role")).toBe("status");
@@ -61,6 +78,15 @@ it("announces status and binding feedback, and works from the keyboard", async (
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => !document.getElementById("feedback")!.hidden);
   expect(await page.locator("#feedback").innerText()).toContain("Bound.");
+});
+
+it("shares the tab it shows, also when another one came to the front meanwhile", async () => {
+  const page = await popup();
+  expect(await page.locator("#tab-title").innerText()).toBe("Fixture tab");
+  await page.evaluate(() => { fixture.inFront = { id: 8, title: "Another tab", url: "https://other.test/" }; });
+  await page.getByRole("button", { name: "Let my assistant use this tab" }).click();
+  await page.locator("#feedback").getByText("Bound.").waitFor();
+  expect(await page.evaluate(() => fixture.sent.filter(({ type }) => type === "atc:pin"))).toMatchObject([{ tabId: 7 }]);
 });
 
 function luminance(color: string): number {
@@ -115,7 +141,7 @@ it("opens the shared-tabs side panel for the current window", async () => {
 
 it("toggles per-tab keep-alive directly from the popup switch", async () => {
   const page = await popup();
-  const toggle = page.getByRole("switch", { name: /Keep this tab signed in/i });
+  const toggle = page.getByRole("switch", { name: /Keep this tab signed in.*Asks the website for this page again once a minute/i });
   expect(await toggle.isChecked()).toBe(false);
   await toggle.click();
   await page.waitForFunction(() => !document.getElementById("feedback")!.hidden);

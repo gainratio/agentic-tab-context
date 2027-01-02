@@ -1,140 +1,68 @@
 /**
- * macOS live tabs: identity is re-verified before every action, so a closed,
- * moved or reused tab fails closed instead of silently acting on another page.
+ * Browsers on a Mac without the extension: atc can list their tabs and nothing more, because there
+ * is no way for the person to say which tab it may use.
  */
-import { describe, expect, it } from "vitest";
-import { AtcError } from "../../src/contracts/errors.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import { resolvePaths } from "../../src/contracts/paths.js";
+import type { LiveTab } from "../../src/contracts/types.js";
 import { doctorReport } from "../../src/daemon/doctor.js";
+import { ContextRegistry } from "../../src/daemon/registry.js";
+import { DaemonService } from "../../src/daemon/service.js";
 import { createDriver } from "../../src/drivers/index.js";
-import { MacosTabDriver } from "../../src/drivers/macos/driver.js";
-import { LIST_SCRIPT, osascriptFailure, toJxaError } from "../../src/drivers/macos/jxa.js";
+import { listMacosTabs } from "../../src/drivers/macos-tabs.js";
+import { FakeDriver } from "../helpers/fake-driver.js";
 
-const CHROME_TAB = { tabId: "macos:chrome:1234", browser: "chrome", source: "macos", url: "http://localhost:5182/screen", title: "AML", active: true } as const;
-const SAFARI_TAB = { tabId: "macos:safari:1:2", browser: "safari", source: "macos", url: "https://example.com/a", title: "A", active: false } as const;
+const EDGE_TAB: LiveTab = { tabId: "macos:edge:1234", browser: "edge", source: "macos", url: "https://shirts.example/orders", title: "Orders", active: true };
+const SAFARI_TAB: LiveTab = { tabId: "macos:safari:1:2", browser: "safari", source: "macos", url: "https://example.com/a", title: "A", active: false };
 
-/** Records every script and answers from a queue (or throws, like osascript). */
-function fakeJxa(answers: Array<string | Error>): { run: (script: string) => Promise<string>; scripts: string[] } {
-  const scripts: string[] = [];
-  const run = (script: string): Promise<string> => {
-    scripts.push(script);
-    if (script === LIST_SCRIPT) return Promise.resolve(JSON.stringify([CHROME_TAB, SAFARI_TAB]));
-    const next = answers.shift() ?? "{}";
-    return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
-  };
-  return { run, scripts };
+const homes: string[] = [];
+afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
+
+function serviceWith(tabs: LiveTab[]): DaemonService {
+  const home = mkdtempSync(join(tmpdir(), "atc-mac-"));
+  homes.push(home);
+  const paths = resolvePaths({ ATC_HOME: home });
+  const registry = new ContextRegistry({ statePath: paths.state, env: {} });
+  return new DaemonService({ registry, paths, env: {}, macosTabs: async () => tabs, driverFactory: (browser) => new FakeDriver(browser) });
 }
 
-describe("MacosTabDriver", () => {
-  it("lists tabs and finds Chromium-family tabs by their stable id, wherever they moved", async () => {
-    const jxa = fakeJxa(["{}", JSON.stringify({ url: "http://localhost:5182/screen", title: "AML", aria: "- heading \"AML\"" })]);
-    const driver = new MacosTabDriver(jxa.run);
-    expect(await driver.listTabs()).toHaveLength(2);
-    const session = await driver.bindTab(CHROME_TAB.tabId);
-    const state = await driver.inspect(session);
-    expect(state.aria).toBe('- heading "AML"');
-    const inspectScript = jxa.scripts.at(-1) ?? "";
-    expect(inspectScript).toContain('String(t.id()) === "1234"');
-    expect(inspectScript).toContain("globalThis.__atcAgent");
-    expect(inspectScript).not.toMatch(/windows\[\d+\]\.tabs\[\d+\]/);
+describe("tabs of a Mac browser without the extension", () => {
+  it("are listed", async () => {
+    expect(await listMacosTabs(async () => JSON.stringify([EDGE_TAB, SAFARI_TAB]))).toEqual([EDGE_TAB, SAFARI_TAB]);
+    expect(await serviceWith([EDGE_TAB]).handle({ method: "tabs", params: {} })).toMatchObject({ ok: true, tabs: [EDGE_TAB] });
   });
 
-  it("closes the context when the bound tab is gone", async () => {
-    const jxa = fakeJxa(["{}", new Error("execution error: Error: ATC_TAB_GONE (-2700)")]);
-    const driver = new MacosTabDriver(jxa.run);
-    const session = await driver.bindTab(CHROME_TAB.tabId);
-    let closed = 0;
-    driver.onDisconnect(session, () => (closed += 1));
-    await expect(driver.location(session)).rejects.toMatchObject({ code: "CONTEXT_CLOSED" });
-    expect(closed).toBe(1);
-    await expect(driver.location(session)).rejects.toMatchObject({ code: "CONTEXT_CLOSED" });
+  it("are an empty list when macOS doesn't answer", async () => {
+    expect(await listMacosTabs(async () => { throw new Error("osascript failed"); })).toEqual([]);
   });
 
-  it("refuses to open Safari when it is the only available tab", async () => {
-    const scripts: string[] = [];
-    const driver = new MacosTabDriver(async (script) => {
-      scripts.push(script);
-      return JSON.stringify([{ ...SAFARI_TAB, active: true }]);
-    });
-    await expect(driver.open({ profile: "live", headless: false })).rejects.toMatchObject({ code: "UNSUPPORTED_ACTION" });
-    expect(scripts).toEqual([LIST_SCRIPT]);
+  it("can't be read or used: the answer says what stopped, why, and how to add the extension", async () => {
+    const answer = await serviceWith([EDGE_TAB]).handle({ method: "bind", params: { tab: EDGE_TAB.tabId } });
+    expect(answer).toMatchObject({ ok: false, error: "UNSUPPORTED_ACTION" });
+    for (const part of [/only list/, /share/, /atc setup/, /chrome:\/\/extensions|extension/]) expect(answer.ok === false && answer.message).toMatch(part);
   });
 
-  it("explains how to enable page access when the browser blocks Apple Events JavaScript", async () => {
-    const blocked = new Error("Executing JavaScript through AppleScript is turned off. Allow JavaScript from Apple Events.");
-    const jxa = fakeJxa(["{}", blocked]);
-    const driver = new MacosTabDriver(jxa.run);
-    const session = await driver.bindTab(CHROME_TAB.tabId);
-    const failure = await driver.inspect(session).catch((e: unknown) => e);
-    expect(failure).toBeInstanceOf(AtcError);
-    expect(failure).toMatchObject({ code: "ACTION_FAILED" });
-    expect((failure as AtcError).message).toMatch(/atc browser extension|Allow JavaScript from Apple Events/);
-  });
-
-  it("never captures the whole screen for a tab screenshot", async () => {
-    const driver = new MacosTabDriver(fakeJxa(["{}"]).run);
-    const session = await driver.bindTab(CHROME_TAB.tabId);
-    await expect(driver.screenshot(session, "/tmp/x.png", false)).rejects.toMatchObject({ code: "UNSUPPORTED_ACTION" });
-  });
-
-  it("rejects ids that are not macOS tab ids", async () => {
-    const driver = new MacosTabDriver(fakeJxa([]).run);
-    await expect(driver.bindTab("macos:netscape:1")).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
-    await expect(driver.bindTab("macos:safari:not-a-position")).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
-  });
-
-  it("keeps Safari discovery-only instead of trusting a position or matching URL", async () => {
-    const jxa = fakeJxa([]);
-    const driver = new MacosTabDriver(jxa.run);
-    expect((await driver.listTabs()).find((tab) => tab.browser === "safari")).toEqual(SAFARI_TAB);
-    await expect(driver.bindTab(SAFARI_TAB.tabId, SAFARI_TAB.url)).rejects.toMatchObject({ code: "UNSUPPORTED_ACTION" });
-    expect(jxa.scripts).toEqual([LIST_SCRIPT]);
-  });
-
-  it("stops page capture before detaching a stable macOS binding", async () => {
-    const jxa = fakeJxa(["{}", "{}"]);
-    const driver = new MacosTabDriver(jxa.run);
-    const session = await driver.bindTab(CHROME_TAB.tabId);
-    await driver.close(session);
-    expect(jxa.scripts.at(-1)).toContain(String.raw`\"op\":\"unwatch\"`);
-    const count = jxa.scripts.length;
-    await driver.close(session);
-    expect(jxa.scripts).toHaveLength(count);
-    await expect(driver.inspect(session)).rejects.toMatchObject({ code: "CONTEXT_CLOSED" });
+  it("in Safari point to a browser that has the extension", async () => {
+    const answer = await serviceWith([SAFARI_TAB]).handle({ method: "bind", params: { tab: SAFARI_TAB.tabId } });
+    expect(answer).toMatchObject({ ok: false, error: "UNSUPPORTED_ACTION", message: expect.stringMatching(/Safari.*Chrome/s) });
   });
 });
 
-describe("osascriptFailure", () => {
-  // Regression: Node's execFile error message echoes the script, which contains
-  // the literal "ATC_TAB_GONE" marker, so every failure looked like a closed tab.
-  it("uses only what osascript printed, never the echoed command line", () => {
-    const execError = Object.assign(new Error('Command failed: osascript -l JavaScript -e throw new Error("ATC_TAB_GONE")'), {
-      stderr: "execution error: Error: Executing JavaScript through AppleScript is turned off. (12)\n",
-      code: 1,
-    });
-    const failure = osascriptFailure(execError);
-    expect(failure.message).not.toContain("ATC_TAB_GONE");
-    expect(toJxaError(failure, "Google Chrome").code).toBe("ACTION_FAILED");
-  });
-
-  it("does not echo the script even when osascript printed nothing", () => {
-    const failure = osascriptFailure(Object.assign(new Error("Command failed: osascript ... ATC_TAB_GONE"), { stderr: "", code: 1 }));
-    expect(failure.message).toBe("osascript failed (exit 1)");
-  });
-});
-
-describe("Safari capability guidance", () => {
-  it("refuses managed Safari with discovery-only guidance", () => {
+describe("guidance", () => {
+  it("refuses a managed Safari window", () => {
     expect(() => createDriver("safari", { profilesDir: "/unused" })).toThrowError(/Safari.*discovery only/);
     expect(() => createDriver("safari", { profilesDir: "/unused" })).not.toThrowError(/atc bind --browser safari/);
   });
 
-  it("doctor distinguishes stable Chromium page access from Safari discovery", () => {
+  it("doctor says that without the extension a Mac browser can only be listed", () => {
     const report = doctorReport({
       paths: resolvePaths({ ATC_HOME: "/tmp/atc-doctor-guidance-unit" }), env: {},
       tabs: [SAFARI_TAB], openContexts: 0, current: null, platform: "darwin",
     });
-    expect(report.nextSteps).toContainEqual(expect.stringMatching(/Safari.*discovery only/));
-    expect(report.nextSteps).not.toContainEqual(expect.stringContaining("macOS tabs can be listed and bound"));
+    expect(report.nextSteps).toContainEqual(expect.stringMatching(/without the extension.*only list/i));
+    expect(JSON.stringify(report.nextSteps)).not.toContain("Apple Events");
   });
 });

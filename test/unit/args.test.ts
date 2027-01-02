@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseArgs } from "../../src/cli/args.js";
+import { USAGE, parseArgs } from "../../src/cli/args.js";
+import { COMMANDS } from "../../src/cli/argv/commands.js";
 import { AtcError } from "../../src/contracts/errors.js";
 
 const CTX = "ctx_7f21";
@@ -75,8 +76,6 @@ const HAPPY: ReadonlyArray<readonly [string, string[], unknown]> = [
     ["screenshot", "--out", "/tmp/a.png", "--allow-outside"],
     { method: "screenshot", params: { out: "/tmp/a.png", allowOutside: true } },
   ],
-  ["confirm", ["confirm", "cfm_0123abcd"], { method: "confirm", params: { id: "cfm_0123abcd" } }],
-  ["deny", ["deny", "cfm_0123abcd"], { method: "deny", params: { id: "cfm_0123abcd" } }],
   ["audit", ["audit"], { method: "audit", params: {} }],
   ["audit limit", ["audit", "5"], { method: "audit", params: { limit: 5 } }],
   ["console", ["console"], { method: "console", params: {} }],
@@ -159,6 +158,8 @@ describe("parseArgs happy paths", () => {
 
 const INVALID: ReadonlyArray<readonly [string, string[], RegExp]> = [
   ["unknown command", ["frobnicate"], /unknown command "frobnicate"/],
+  ["an answer in the person's place", ["confirm", "cfm_0123abcd"], /unknown command "confirm"/],
+  ["a no in the person's place", ["deny", "cfm_0123abcd"], /unknown command "deny"/],
   ["ping is not a CLI command", ["ping"], /unknown command "ping"/],
   ["help with extra args", ["help", "goto"], /help: unexpected argument "goto"/],
   ["unknown flag", ["list", "--verbose"], /list: unknown flag --verbose/],
@@ -223,6 +224,18 @@ const INVALID: ReadonlyArray<readonly [string, string[], RegExp]> = [
   ["keepalive bad mode", ["keepalive", "forever"], /keepalive: mode must be one of/],
   ["screenshot conflicting redaction", ["screenshot", "--redact", "--no-redact"], /either --redact or --no-redact/],
 ];
+
+describe("atc help", () => {
+  const target = USAGE.find((line) => line.startsWith("target:"));
+  const syntaxOf = (command: string): string | undefined =>
+    USAGE.map((line) => line.split("   ")[0] ?? "").find((syntax) => syntax.startsWith("atc ") && syntax.match(/[a-z]+/g)?.includes(command));
+
+  it.each(Object.entries(COMMANDS))("names %s and everything that it takes", (command, { flags }) => {
+    const syntax = syntaxOf(command)?.replace("<target>", `${target}`) ?? "";
+    expect(flags.filter((flag) => !syntax.includes(`--${flag}`))).toEqual([]);
+    expect(syntax).not.toBe("");
+  });
+});
 
 describe("parseArgs rejects malformed input with INVALID_ARGUMENT", () => {
   it.each(INVALID)("%s", (_label, argv, message) => {

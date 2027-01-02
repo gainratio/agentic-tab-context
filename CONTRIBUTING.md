@@ -30,7 +30,7 @@ Load `extension/` as an unpacked extension at `chrome://extensions` and run
 | `bin/` & `src/cli/` | `atc` executable, command parser, `atc setup`, and Unix-socket client |
 | `src/contracts/` | JSON-line IPC protocol, typed `AtcError` codes, upload path-safety policy, and `ATC_HOME` paths |
 | `src/daemon/` | Background daemon service, multi-tab `ContextRegistry`, TTL eviction, and `atc doctor` |
-| `src/drivers/` | WebExtension live-tab driver, Playwright managed-browser driver, and macOS JXA discovery fallback |
+| `src/drivers/` | WebExtension live-tab driver, Playwright managed-browser driver, and the list of tabs on macOS without the extension |
 | `src/native/` | Native Messaging host wrapper and browser manifest installer |
 | `src/transport/` | Bounded NDJSON/frame encoding and the owner-only Unix-socket server |
 | `extension/` | Manifest V3 Chrome extension (background worker, popup, multi-tab side panel, content script) |
@@ -42,7 +42,7 @@ These pages explain the design:
 - [How the extension and the background program talk](docs/ATC-EXTENSION-CONTRACT.md)
 - [UX and reliability spec](docs/ATC-UX-SPEC.md) and the [side-panel prototype](prototype/index.html)
 - [Security and privacy review](docs/ATC-SECURITY-REVIEW.md), and its
-  [status after the 0.5.2 fixes](docs/ATC-SECURITY-STATUS.md)
+  [status in 0.6.0](docs/ATC-SECURITY-STATUS.md)
 - [Speed and memory measurements, and their limits](docs/ATC-PERFORMANCE.md)
 - [Workspace implementation plan](docs/ATC-WORKSPACE-PLAN.md)
 

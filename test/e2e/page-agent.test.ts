@@ -1,6 +1,5 @@
 /**
- * The single in-page agent (extension/page-agent.js), exercised in real
- * Chromium exactly the way the macOS driver evaluates it.
+ * The single in-page agent (extension/page-agent.js), on its own in a real Chromium page.
  */
 import { type Browser, type Page, chromium } from "playwright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -46,9 +45,9 @@ describe("page agent", () => {
   });
 
   it("types, selects and clicks by exact accessible names", async () => {
-    expect(await run(actOp("type", { kind: "label", label: "Product Name" }, "Blue Shirt"))).toEqual({ ok: true, matched: 1 });
-    expect(await run(actOp("select", { kind: "label", label: "Environment" }, "Stage"))).toEqual({ ok: true, matched: 1 });
-    expect(await run(actOp("click", { kind: "role", role: "button", name: "Save" }))).toEqual({ ok: true, matched: 1 });
+    expect(await run(actOp("type", { kind: "label", label: "Product Name" }, "Blue Shirt"))).toMatchObject({ ok: true, matched: 1, control: { role: "textbox", name: "Product Name" } });
+    expect(await run(actOp("select", { kind: "label", label: "Environment" }, "Stage"))).toMatchObject({ ok: true, matched: 1, control: { role: "combobox", name: "Environment" } });
+    expect(await run(actOp("click", { kind: "role", role: "button", name: "Save" }))).toMatchObject({ ok: true, matched: 1, control: { role: "button", name: "Save" } });
     expect((await run({ op: "inspect" })).aria).toContain("Saved: Blue Shirt");
   });
 
@@ -95,7 +94,7 @@ describe("page agent", () => {
   it("never guesses between matches and reports what it found", async () => {
     const del = { kind: "role", role: "button", name: "Delete" } as const;
     expect(await run(actOp("click", del))).toMatchObject({ ok: false, error: "AMBIGUOUS_TARGET", matched: 2 });
-    expect(await run(actOp("click", { ...del, nth: 1 }))).toEqual({ ok: true, matched: 1 });
+    expect(await run(actOp("click", { ...del, nth: 1 }))).toMatchObject({ question: { action: "click", control: { name: "Delete" } } });
     expect(await run(actOp("click", { ...del, nth: 5 }))).toMatchObject({ ok: false, error: "TARGET_NOT_FOUND", matched: 2 });
     expect(await run(actOp("click", { kind: "text", text: "Hidden Only" }))).toMatchObject({ error: "ELEMENT_HIDDEN" });
     await page.evaluate(() => {

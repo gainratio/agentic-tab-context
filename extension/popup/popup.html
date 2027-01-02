@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Agentic Tab Context</title>
     <link rel="stylesheet" href="popup.css" />
+    <link rel="stylesheet" href="../question/question.css" />
   </head>
   <body>
     <main class="card">
@@ -44,7 +45,7 @@
       <label class="keepalive-row" id="keepalive-row">
         <span class="keepalive-copy">
           <strong>Keep this tab signed in</strong>
-          <small>Prevents idle auto-logout and Chrome tab discard</small>
+          <small>Asks the website for this page again once a minute, so you aren’t logged out for being idle</small>
         </span>
         <input type="checkbox" id="keepalive-toggle" role="switch" switch />
       </label>
@@ -56,6 +57,9 @@
         Or just ask your assistant to <em>"look at my browser"</em>.
       </footer>
     </main>
+    <script src="../sidepanel/state.js"></script>
+    <script src="../question/question-words.js"></script>
+    <script src="../question/question.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

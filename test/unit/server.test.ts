@@ -9,6 +9,7 @@ import type { Paths, Request, ResponseEnvelope } from "../../src/contracts/proto
 import { ContextRegistry } from "../../src/daemon/registry.js";
 import { type RequestLogEntry, type RunningServer, KeyedQueue, assertSocketPathFits, startServer } from "../../src/daemon/server.js";
 import { DaemonService } from "../../src/daemon/service.js";
+import { currentNotice } from "../../src/transport/notices.js";
 import { FakeDriver, sequenceRandom } from "../helpers/fake-driver.js";
 
 let home: string;
@@ -101,7 +102,7 @@ describe("startServer authentication", () => {
 describe("startServer", () => {
   it("round-trips requests over the Unix socket with restrictive permissions", async () => {
     await start();
-    expect(await send(7, { method: "ping", params: {} })).toEqual({ id: 7, response: { ok: true, pid: process.pid, protocol: 2 } });
+    expect(await send(7, { method: "ping", params: {} })).toMatchObject({ id: 7, response: { ok: true, pid: process.pid } });
     expect((await stat(paths.socket)).mode & 0o777).toBe(0o600);
     expect((await stat(paths.home)).mode & 0o777).toBe(0o700);
     expect(logs).toEqual([{ id: 7, method: "ping", ok: true, ms: expect.any(Number) as number }]);
@@ -204,6 +205,18 @@ describe("startServer", () => {
     ]);
     expect(driver.maxActive.get(sb ?? "")).toBe(1);
     expect(driver.maxActiveOverall).toBe(2);
+  });
+
+  it("passes a line for the person to the one request it belongs to, if that atc can read it", async () => {
+    await start();
+    const context = await openContext(1);
+    driver.onCall = (method) => { if (method === "click") currentNotice()?.("Waiting for you"); };
+    const click = { request: { method: "click", params: { context, target: { kind: "text", text: "Pay" } } } };
+    const [notice, answer] = await sendRaw(`${JSON.stringify({ id: 2, notices: true, ...click })}\n`, 2);
+    expect(notice).toEqual({ id: 2, notice: "Waiting for you" });
+    expect(answer).toMatchObject({ id: 2, response: { ok: true } });
+    const [only] = await sendRaw(`${JSON.stringify({ id: 3, ...click })}\n`);
+    expect(only).toMatchObject({ id: 3, response: { ok: true } });
   });
 
   it("shutdown delivers its reply even when the hook closes the server", async () => {

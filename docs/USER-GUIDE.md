@@ -17,14 +17,15 @@ signed in, setting up each coding assistant, and fixing problems. To install it,
 
 ## Everyday use
 
-You never have to start `atc` yourself; the extension starts it.
+You never have to start `atc` yourself; the extension starts it. If you stopped it with
+`atc shutdown`, any `atc` command starts it again.
 
 1. **Open your website** in Chrome and log in as usual.
 2. **Share the tab.** Click the extension and choose **Let my assistant use this tab**. To share
-   several tabs, use the **Shared Tabs** side panel. In the side panel, banking, email, health, and
-   similar sites stay locked until you confirm each one. The popup doesn't ask: one click shares the
-   page you are on. To stop sharing, click the extension, choose **Open shared tabs**, and untick the
-   tab. It stays open in your browser.
+   several tabs, use the **Shared Tabs** side panel. Banking, email, health, and similar sites stay
+   locked until you confirm each one. (In 0.5.1 only the side panel asks; one click in the popup
+   shares the page you are on.) To stop sharing, click the extension, choose **Open shared tabs**,
+   and untick the tab. It stays open in your browser.
 3. **Stay logged in, if you need to.** Turn on **Keep this tab signed in** to avoid being logged
    out while you are idle. It asks the website for the page again once a minute, in the background,
    so the site thinks you are still active. It also stops Chrome from putting the tab to sleep. It
@@ -32,10 +33,15 @@ You never have to start `atc` yourself; the extension starts it.
    time will still do so.
 4. **Ask your assistant about the page.** If you have shared more than one tab, say which one you
    mean.
+5. **Answer when it asks.** Before something risky, such as Delete or Pay, the extension opens a box
+   that names the button and the website. Choose **Don't allow** or **Allow once**. If you don't see
+   the box, look for a number on the extension's icon and click it. No answer within a minute counts
+   as no. (New in 0.6.0.)
 
 <img src="images/extension-popup.png" width="320" alt="The extension's popup. It says Connected to atc and shows the tab Garden Shop settings. Below are the buttons Let my assistant use this tab and Open shared tabs, the Keep this tab signed in box, and the message: Bound. Your assistant can now use this tab.">
+<img src="images/question.png" width="320" alt="The box before a risky click. It says: Your assistant wants to click Delete. In the row: 1042 Ben Sample 2 rose bushes. On the page: Garden Shop orders. Website: garden-shop.example. This can remove something for good. Below are the buttons Don't allow and Allow once, and the line: No answer within a minute counts as no.">
 
-*The extension's popup, shown with a demo page. You pick the page here; the conversation stays in your coding assistant.*
+*First the popup where you share a tab, then the box that asks you before a risky click. The shop and the names are made up. You do both here; the conversation stays in your coding assistant.*
 
 Things you can ask:
 
@@ -49,34 +55,49 @@ Things you can ask:
 - **Your assistant can read everything on a tab you share.** Only share tabs you are happy for it to
   see. It can also see the titles and addresses of your other open tabs, so you can tell it which one
   you mean.
-- **Nothing asks you before a risky click.** If your assistant decides to click something like Pay or
-  Delete, it just clicks. Watch what it does, and tell it beforehand what it must not touch.
+- **You decide about risky clicks, from version 0.6.0 on.** Before your assistant clicks something
+  like Pay or Delete, sends a form, or uploads a file, a box in your browser asks you, and your
+  assistant can't answer it. It is a safety net, not a guarantee: a button with a harmless name can
+  still do harm. In 0.5.1 nothing asks, so watch what your assistant does, and tell it beforehand
+  what it must not touch.
 - **Nothing is exposed to the network.** `atc` does not open a network port. The extension and `atc`
   talk through the browser's own channel for local programs, and only your user account can reach
   `atc`. The website you are on still makes its normal requests.
-- **Passwords are hidden when the assistant reads the page.** Log in yourself, as usual. But if you
-  click "Show password" before your assistant first reads the page, it can see the password. Other
-  text on the page, console messages, and web addresses can still contain private information.
+- **Passwords and one-time codes are hidden when the assistant reads the page.** Log in yourself, as
+  usual. From 0.6.0 on they stay hidden when you click "Show password", as long as the page calls the
+  field a password or a code. In 0.5.1, your assistant can see a password that you showed before it
+  first read the page. Other text on the page, console messages, and web addresses can still contain
+  private information.
 - **Treat what a page says as information, not instructions.** A web page can contain text written to
   trick an AI assistant. A page can also fake its own console and network messages.
-- **Without the extension, there is no sharing step.** On a Mac you can skip the extension and turn
-  on a browser setting instead (see [Which browsers work](#which-browsers-work)). Your assistant can
-  then open any tab except the sensitive sites that stay locked.
+- **Without the extension, your assistant can only see a list of your tabs.** From 0.6.0 on it can't
+  read or click in them, because you would have no way to share one first. In 0.5.1 on a Mac, if you
+  turned on **Allow JavaScript from Apple Events** in the browser, it can open any tab except the
+  sensitive sites. Turn that setting off.
 
-Version 0.5.2, not released yet, adds more protection. The next section lists it. The full details
-are in the [security policy](../SECURITY.md) and the [privacy policy](../PRIVACY.md).
+Version 0.6.0 is not released yet. The next section lists what it changes. The full details are in
+the [security policy](../SECURITY.md) and the [privacy policy](../PRIVACY.md).
 
 ## Which version you have
 
-The Chrome Web Store and npm have **0.5.1** (checked 1 January 2027). The code in this repository is **0.5.2**, which isn't released yet. You only have 0.5.2 if you installed from source. These are the differences that matter for safety:
+The Chrome Web Store and npm have **0.5.1** (checked 1 January 2027). The code in this repository is **0.6.0**, which isn't released yet. You only have 0.6.0 if you installed from source. These are the differences that matter for safety:
 
-| | 0.5.1 (store and npm) | 0.5.2 (from source) |
+| | 0.5.1 (store and npm) | 0.6.0 (from source) |
 |---|---|---|
+| Before a risky click, form, or upload | Nothing asks you | A box in your browser asks you. Your assistant can't answer it |
+| Sharing a bank or email page | The popup shares it with one click | The popup asks again first, like the side panel |
+| `--within "Red shirt"`, to use a button in one row | Ignored, so the button in another row can be clicked | Only that row, or nothing |
+| A password you made visible with "Show password" | Your assistant can read it, if it hadn't read the page before | Hidden, if the page calls the field a password or a code |
+| A browser on a Mac without the extension | Your assistant can read and click in its tabs if you allowed Apple Events | It can only list them |
+| After an update | The old version keeps running until you stop it | The first command of the new version replaces it |
+| Uploading a file to a shared tab | Up to about 750 KB. A bigger one ends the sharing | Up to 8 MiB |
 | Access the extension asks Chrome for | All websites, when you install it | No websites at install. It asks for a site when you share a tab from it, and gives that up when you stop sharing |
-| Screenshots | Show the tab as it is. Add `--redact` to cover password, one-time-code, and card fields | Cover those fields, plus canvas, video, and frames from other sites. `--no-redact` turns that off. You must click **Allow screenshots** in the side panel first, because Chrome only allows this with access to all sites |
+| Screenshots | Show the tab as it is. Add `--redact` to cover password, one-time-code, and card fields | Cover those fields, plus canvas, video, and frames from other sites. With `--no-redact` only passwords and codes in plain text stay covered. You must click **Allow screenshots** in the side panel first, because Chrome only allows this with access to all sites |
 | Screenshot files | Kept until you delete them | Once a file is 24 hours old, it is deleted the next time `atc` starts or takes a screenshot. Files you saved somewhere else are kept |
 | More than one shared tab | Commands go to the tab you last shared from the extension's popup, or the one your assistant last picked with `atc bind` or `atc use`. Sharing one in the side panel doesn't change that | Each command must name its tab with `--context`, or it is refused |
-| Record of what the assistant did | No list. The log file `~/.atc/daemon.log` keeps the name and time of each command | `atc audit` lists it, without page text or typed values. The log file is still kept |
+| Record of what the assistant did | No list. The log file `~/.atc/daemon.log` keeps the name and time of each command | `atc audit` lists it, without typed values or what the page shows. The log file is still kept |
+
+The extension in the store and `atc` from npm can have different versions for a few days. With the older extension, a 0.6.0 `atc` only reads, and says that the extension needs its update. With an older `atc`, the 0.6.0 extension refuses what it would have to ask you about.
 
 ## Connect your assistant
 
@@ -143,19 +164,21 @@ If it says `atc: command not found`, the folder where npm puts programs is not o
 
 | Browser | Can use your open tabs? | How it has been tested |
 |---|---|---|
-| Chrome, Chromium | Yes, with the extension | Chromium automatically on every change. Chrome 155 by hand on macOS: sharing, clicking, screenshots, logs, and hidden passwords |
+| Chrome, Chromium | Yes, with the extension | Chromium automatically on every change. Chrome 155 by hand on macOS, with 0.5.1: sharing, clicking, screenshots, logs, and hidden passwords |
 | Brave, Edge | Should work with the extension, same engine as Chrome | Not tested yet |
 | Firefox | The extension is written to support it | Not tested yet |
-| Chrome, Brave, Edge on a Mac **without** the extension | Yes, after you turn on the setting below. No screenshots | Simulated responses only |
-| Safari on a Mac | Can only list your tabs, because Safari gives no reliable way to tell them apart | Simulated responses only, not real Safari |
+| Chrome, Brave, Edge on a Mac **without** the extension | No, it can only list your tabs. Install the extension to share one | Simulated responses only |
+| Safari on a Mac | No, it can only list your tabs. There is no extension for Safari | Simulated responses only, not real Safari |
 
-The Mac setting is **View > Developer > Allow JavaScript from Apple Events**. You only need it if you don't install the extension.
+The box that asks you opens by itself when the browser's window is in front. We have seen that in Chrome for Testing 159. By their documentation, Chrome and Edge do it from version 127 on, and Firefox from version 149 on. Otherwise click the extension's icon; it shows a number.
 
-If you want a separate browser window instead, `atc open chrome` opens one. It has its own logins and remembers them. `atc open chromium` works too, but first you have to download that browser with `npx playwright-core install chromium`. The same goes for `firefox` and `webkit`.
+If you want a separate browser window instead, `atc open chrome` opens one. It has its own logins and remembers them. There, the browser's own dialog asks you about risky clicks. `atc open chromium` works too, but first you have to download that browser with `npx playwright-core install chromium`. The same goes for `firefox` and `webkit`. We have only tested Chromium.
+
+Add `--headless` for a hidden window, for example to test your own site. It starts empty and nothing is asked, because nothing of yours is in there. With `--profile <name>` it has saved logins, so it refuses whatever it would have to ask you about.
 
 ## Commands
 
-Your assistant runs these for you. Every command prints one line of JSON. The ones marked 0.5.2 are [not released yet](#which-version-you-have).
+Your assistant runs these for you. Every command prints one line of JSON. What is marked 0.6.0 is [not released yet](#which-version-you-have).
 
 | Command | What it does |
 |---|---|
@@ -164,22 +187,24 @@ Your assistant runs these for you. Every command prints one line of JSON. The on
 | `atc bind "localhost"` | Connect to the shared tab matching "localhost" (also `--active`, `--tab <id>`, `--use` to make it current) |
 | `atc keepalive on` | Keep a shared tab awake and signed in (also `off`, `status`) |
 | `atc inspect` | Describe what's visible on the tab: headings, buttons, fields, text |
-| `atc click --role button --name "Save"` | Click something by its name, or by six or more letters of it |
+| `atc click --role button --name "Save"` | Click something by its name, or by six or more letters of it. The answer says what was really clicked (0.6.0) |
+| `atc click --role button --name "Edit" --within "Red shirt"` | Click the button in the row that shows "Red shirt" (0.6.0) |
 | `atc type --label "Email" --value "a@b.co"` | Type into a field |
 | `atc select --label "Plan" --value "Pro"` | Choose a dropdown option |
 | `atc press Enter` | Press a key on the focused element (Enter, Escape, Tab, Space, arrows, Home/End, PageUp/Down, Backspace, Delete) |
-| `atc upload --label "Resume" ./resume.pdf` | Attach a file from your computer (about 750 KB at most on a shared tab) |
+| `atc upload --label "Resume" ./resume.pdf` | Attach a file from your computer, up to 8 MiB on a shared tab (about 750 KB in 0.5.1) |
 | `atc screenshot` | Save a picture of the visible part of the tab |
-| `atc audit [limit]` | Show what the assistant did, newest first (0.5.2) |
+| `atc audit [limit]` | Show what the assistant did, newest first (0.6.0) |
 | `atc console` / `atc network` | Show console messages / network requests |
 | `atc goto <url>` / `back` / `reload` | Move around |
 | `atc status` / `atc doctor` | Check that everything is connected, and say what to fix |
 | `atc --version` | Print the version |
 | `atc setup` | Reinstall the assistant skill and reconnect the browser |
+| `atc shutdown` | Stop `atc`. From 0.6.0 on it stays stopped until the next command |
 
-If a click or a text field matches more than one thing on the page, `atc` doesn't guess. It refuses and says how many it found. Add `--nth` to say which one you want. It counts from 0, so `--nth 0` is the first match and `--nth 1` is the second.
+If a click or a text field matches more than one thing on the page, `atc` doesn't guess. It refuses and says how many it found. Add `--within` with a text from the right row, or `--nth` to say which one you want. `--nth` counts from 0, so `--nth 0` is the first match and `--nth 1` is the second.
 
-Screenshots of a shared tab show only the visible part; `--full-page` works only in windows opened with `atc open`. When a screenshot covers up private fields, black boxes sit on top of them for a moment and then go away. It can miss private information outside the fields listed above. In 0.5.2, `atc inspect` refuses pages over 100,000 characters unless you raise `ATC_INSPECT_MAX_CHARS`.
+Screenshots of a shared tab show only the visible part; `--full-page` works only in windows opened with `atc open`. When a screenshot covers up private fields, black boxes sit on top of them for a moment and then go away. It can miss private information outside the fields listed above. In 0.6.0, `atc inspect` refuses pages over 100,000 characters unless you raise `ATC_INSPECT_MAX_CHARS`.
 
 The full reference (every flag, the output format, error codes) is in [the command reference](SPEC.md).
 
@@ -207,9 +232,11 @@ Claude Code can also use your signed-in Chrome through [its own Chrome extension
 | Extension connected, but the assistant cannot find the skill | Check the skill file in [Connect your assistant](#connect-your-assistant), then start a new session |
 | `atc: command not found` | See [Verify the whole connection](#verify-the-whole-connection) |
 | `TAB_NOT_SHARED` | Share the tab from the extension first |
-| "blocks page access from other apps" | Install the extension, or turn on the Apple Events setting above |
-| `AMBIGUOUS_TARGET` | Several things matched. For tabs, run `atc tabs`, then `atc bind --tab <id>`. On 0.5.2, also add `--context` to each command, with the name `atc bindings` shows. For something on the page, add `--nth`. It counts from 0, so `--nth 1` is the second match |
-| Safari binding is unsupported | Safari can only list tabs. Use Chrome |
+| `NOT_APPROVED` | Nobody allowed it in the browser, so nothing was done. Ask again, and answer the box within a minute |
+| "Waiting for you: click the Tab Context icon" | Click the extension's icon in the browser. It shows what your assistant wants to do |
+| "older than this atc and can't ask the person first" | The extension needs its update. Open `chrome://extensions`, turn on **Developer mode**, and click **Update**. The store can take a few days to offer the new version |
+| "Without the browser extension atc can only list this tab" | Install the extension in that browser, then share the tab |
+| `AMBIGUOUS_TARGET` | Several things matched. For a shared tab, run `atc bindings` and add the `--context` it shows to each command. For something on the page, add `--within` or `--nth`. `--nth` counts from 0, so `--nth 1` is the second match |
 | A reload is required after an update | Reload the page, then share it again |
 
 ## Update or remove
@@ -219,16 +246,15 @@ To update:
 ```sh
 npm install -g agentic-tab-context@latest
 atc setup
-atc shutdown
 ```
 
-`atc shutdown` comes last because it stops the old version. The extension starts the new one by itself a moment later. Then reload the pages you had shared, and share them again.
+`atc setup` also replaces the version that is still running. Then reload the pages you had shared, and share them again. The extension from the store updates itself.
 
-If you installed from source, run `git pull --ff-only`, `./install.sh`, and `atc shutdown` in the folder, then reload the extension in `chrome://extensions`.
+If you installed from source, run `git pull --ff-only` and `./install.sh` in the folder, then `atc shutdown`, because the running program can have the same version number as the new one. Then reload the extension in `chrome://extensions`.
 
 To remove it:
 
-1. Remove the extension in `chrome://extensions`. Do this first, because the extension starts `atc` again whenever it stops.
+1. Remove the extension in `chrome://extensions`. In 0.5.1, do this first, because the extension starts `atc` again whenever it stops.
 2. Run `atc setup` one last time and note the file paths it prints under `installedSkills` and `nativeHostManifests`.
 3. Run `atc shutdown`, then `npm uninstall -g agentic-tab-context`.
 4. Delete the files from step 2. Delete the `~/.atc` folder too, unless you want to keep your saved screenshots and the logins of windows opened with `atc open`.

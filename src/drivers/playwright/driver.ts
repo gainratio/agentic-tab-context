@@ -3,12 +3,10 @@
  * chromium, chrome, brave, edge, firefox and webkit. Logins stay in the profile.
  */
 import { mkdir, stat } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-import type { Locator } from "playwright-core";
+import { basename, dirname, resolve } from "node:path";
+import type { ElementHandle } from "playwright-core";
 import { AtcError } from "../../contracts/errors.js";
 import type {
-  ActionRisk,
-  ActionRiskRequest,
   ActionResult,
   BrowserDriver,
   BrowserSession,
@@ -21,15 +19,17 @@ import type {
   Target,
 } from "../../contracts/types.js";
 import type { DriverOptions } from "../index.js";
-import { pageExpression, toActionRisk, toPageState } from "../page-agent.js";
+import { pageExpression, toPageState } from "../page-agent.js";
+import { type Leave, type Step, personAllows, riskRule } from "./approval.js";
 import { observePlaywrightAction } from "./observe.js";
-import { describeTarget, resolveTarget } from "../target.js";
+import { describeTarget } from "../target.js";
 import type { ManagedBrowser } from "./executables.js";
 import { ACTION_TIMEOUT_MS, type FailureContext, NAVIGATION_TIMEOUT_MS, guard, navFailure, navigation, selectOption, toAtcError } from "./helpers.js";
-import { assertNotLockedByOtherProcess, claimProfile, releaseProfile, validateProfileName } from "./locks.js";
+import { controlView, findClicked, findTarget } from "./locate.js";
+import { claimProfile, releaseProfile } from "./locks.js";
 import { validateSinceSeq } from "./logs.js";
 import { ManagedTabs } from "./managed-tabs.js";
-import { withScreenshotRedaction } from "./screenshot-mask.js";
+import { withSecretsCovered } from "./screenshot-mask.js";
 import { type SessionState, launchContext, newSession } from "./session.js";
 
 const LOAD = { waitUntil: "load", timeout: NAVIGATION_TIMEOUT_MS } as const;
@@ -44,12 +44,12 @@ export class PlaywrightDriver implements BrowserDriver {
   ) { this.tabs = new ManagedTabs(name, this.sessions); }
 
   async open(options: OpenOptions): Promise<BrowserSession> {
-    const profileDir = resolve(this.options.profilesDir, validateProfileName(options.profile));
-    claimProfile(profileDir, options.profile);
+    const { profilesDir, executablePath, launch = launchContext } = this.options;
+    let profileDir = "";
     try {
-      await assertNotLockedByOtherProcess(profileDir, options.profile);
-      await mkdir(profileDir, { recursive: true });
-      return this.tabs.track(await newSession(await launchContext(this.name, profileDir, options.headless, this.options.executablePath), profileDir, this.name));
+      if (options.profile !== undefined) profileDir = await claimProfile(profilesDir, options.profile);
+      const context = await launch(this.name, profileDir, options.headless, executablePath);
+      return this.tabs.track(await newSession(context, profileDir, this.name, riskRule(options)));
     } catch (error) {
       releaseProfile(profileDir);
       throw toAtcError(error, { action: "open browser", code: "ACTION_FAILED" });
@@ -69,22 +69,22 @@ export class PlaywrightDriver implements BrowserDriver {
 
   async navigate(session: BrowserSession, url: string): Promise<void> {
     const state = this.live(session);
-    await navigation(state, state.page, navFailure("navigate", url), () => state.page.goto(url, LOAD));
+    await this.leave(state, navFailure("navigate", url), () => state.page.goto(url, LOAD), { to: url });
   }
 
   async back(session: BrowserSession): Promise<void> {
     const state = this.live(session);
-    await navigation(state, state.page, navFailure("go back", state.page.url()), () => state.page.goBack(LOAD));
+    await this.leave(state, navFailure("go back", state.page.url()), () => state.page.goBack(LOAD));
   }
 
   async forward(session: BrowserSession): Promise<void> {
     const state = this.live(session);
-    await navigation(state, state.page, navFailure("go forward", state.page.url()), () => state.page.goForward(LOAD));
+    await this.leave(state, navFailure("go forward", state.page.url()), () => state.page.goForward(LOAD));
   }
 
   async reload(session: BrowserSession): Promise<void> {
     const state = this.live(session);
-    await navigation(state, state.page, navFailure("reload", state.page.url()), () => state.page.reload(LOAD));
+    await this.leave(state, navFailure("reload", state.page.url()), () => state.page.reload(LOAD), { sendsForm: state.networkLog.fromForm });
   }
 
   async location(session: BrowserSession): Promise<{ url: string; title: string }> {
@@ -102,49 +102,39 @@ export class PlaywrightDriver implements BrowserDriver {
   }
 
   click(session: BrowserSession, target: Target): Promise<ActionResult> {
-    return this.act(session, target, { action: "click", code: "ACTION_FAILED" }, (locator) => locator.click({ timeout: ACTION_TIMEOUT_MS }));
+    return this.act(session, target, { op: "act", action: "click" }, { action: "click", code: "ACTION_FAILED" }, (element) => element.click({ timeout: ACTION_TIMEOUT_MS }), findClicked);
   }
 
   type(session: BrowserSession, target: Target, value: string): Promise<ActionResult> {
     const failure: FailureContext = { action: "type", code: "ACTION_FAILED", secret: value };
-    return this.act(session, target, failure, (locator) => locator.fill(value, { timeout: ACTION_TIMEOUT_MS }));
+    return this.act(session, target, { op: "act", action: "type" }, failure, (element) => element.fill(value, { timeout: ACTION_TIMEOUT_MS }));
   }
 
   select(session: BrowserSession, target: Target, value: string): Promise<ActionResult> {
     const failure: FailureContext = { action: "select", code: "ACTION_FAILED", secret: value };
-    return this.act(session, target, failure, (locator) => selectOption(locator, target, value));
+    return this.act(session, target, { op: "act", action: "select", value }, failure, (element) => selectOption(element, target, value));
   }
 
   press(session: BrowserSession, key: string): Promise<ActionResult> {
     const state = this.live(session);
     return observePlaywrightAction(state.page, () => guard(state, { action: "press", code: "ACTION_FAILED" }, async () => {
+      const approval = await personAllows(state, state.page, { op: "press", key });
       await state.page.keyboard.press(key);
-      return { matched: 1 };
+      return { matched: 1, ...approval };
     }));
   }
 
   upload(session: BrowserSession, target: Target, path: string): Promise<ActionResult> {
     const failure: FailureContext = { action: "upload", code: "ACTION_FAILED", details: { path } };
-    return this.act(session, target, failure, async (locator) => {
-      await locator.setInputFiles(path);
-    });
+    return this.act(session, target, { op: "upload", files: [{ name: basename(path) }] }, failure, (element) => element.setInputFiles(path));
   }
-
-  async actionRisk(session: BrowserSession, request: ActionRiskRequest): Promise<ActionRisk> {
-    const state = this.live(session);
-    return guard(state, { action: "classify action", code: "ACTION_FAILED" }, async () =>
-      toActionRisk(JSON.parse(await state.page.evaluate<string>(pageExpression({ op: "risk", ...request }))) as unknown),
-    );
-  }
-
-
 
   async screenshot(session: BrowserSession, path: string, fullPage: boolean, redact = true): Promise<ScreenshotResult> {
     const state = this.live(session);
     const absolute = resolve(path);
     return guard(state, { action: "screenshot", code: "ACTION_FAILED", details: { path: absolute } }, async () => {
       await mkdir(dirname(absolute), { recursive: true });
-      await withScreenshotRedaction(state.page, redact, () => state.page.screenshot({ path: absolute, fullPage, type: "png" }));
+      await withSecretsCovered(state.page, redact, () => state.page.screenshot({ path: absolute, fullPage, type: "png" }));
       return { path: absolute, bytes: (await stat(absolute)).size };
     });
   }
@@ -188,12 +178,22 @@ export class PlaywrightDriver implements BrowserDriver {
     return state;
   }
 
-  private async act(session: BrowserSession, target: Target, failure: FailureContext, perform: (locator: Locator) => Promise<void>): Promise<ActionResult> {
+  private async leave(state: SessionState, failure: FailureContext, go: () => Promise<unknown>, more: Omit<Leave, "op"> = {}): Promise<void> {
+    await navigation(state, state.page, failure, async () => {
+      await personAllows(state, state.page, { op: "leave", ...more });
+      await go();
+    });
+  }
+
+  private async act(session: BrowserSession, target: Target, step: Step, failure: FailureContext, perform: (element: ElementHandle<Element>) => Promise<unknown>, find = findTarget): Promise<ActionResult> {
     const state = this.live(session);
     const scoped: FailureContext = { ...failure, action: `${failure.action} ${describeTarget(target)}` };
-    return observePlaywrightAction(state.page, async () => {
-      await guard(state, scoped, async () => perform(await resolveTarget(state.page, target)));
-      return { matched: 1 };
-    });
+    return observePlaywrightAction(state.page, () => guard(state, scoped, async () => {
+      const element = await find(state.page, target);
+      const control = await controlView(element);
+      const approval = await personAllows(state, element, step);
+      await perform(element); // The very element the person was asked about, also if the page has changed since.
+      return { matched: 1, control, ...approval };
+    }));
   }
 }

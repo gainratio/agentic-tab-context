@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Shirt orders</title></head>
+<body>
+  <h1>Orders</h1>
+  <p>Done: <output id="done"></output></p>
+  <table id="orders"></table>
+  <script>
+    const CONTROLS = `<label>Amount <input size="3"></label>
+      <label>Size <select><option>S</option><option>M</option></select></label>
+      <label>Photo <input type="file"></label>
+      <button type="button">Edit</button>`;
+    const ROWS = [
+      ["Red shirt", CONTROLS],
+      ["Blue shirt", `${CONTROLS} <button type="button">Delete</button>`],
+      ["Green shirt", "sold out"],
+      ["Grey shirt", CONTROLS],
+      ["Grey shirt", CONTROLS],
+      ["White shirt", `${CONTROLS} ${CONTROLS}`],
+    ];
+    document.getElementById("orders").innerHTML = ROWS.map(([name, controls]) => `<tr><td>${name}</td><td>${controls}</td></tr>`).join("");
+
+    // Writes down what really happened and in which row, for example "Edit (Red shirt)".
+    const note = (what, control) => document.getElementById("done").append(`${what} (${control.closest("tr").cells[0].textContent});`);
+    addEventListener("click", ({ target }) => target.tagName === "BUTTON" && note(target.textContent, target));
+    addEventListener("input", ({ target }) => {
+      note(target.files?.[0].name ?? target.value, target);
+      target.value = target.tagName === "SELECT" ? "S" : ""; // It is saved now, so leaving the page loses nothing.
+    });
+  </script>
+</body>
+</html>

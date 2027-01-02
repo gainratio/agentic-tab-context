@@ -9,13 +9,14 @@ import type { BindingView, BrowserName } from "../contracts/types.js";
 import { ExtensionBridge } from "../drivers/extension/bridge.js";
 import { ExtensionDriver } from "../drivers/extension/driver.js";
 import { createDriver } from "../drivers/index.js";
-import { MacosTabDriver } from "../drivers/macos/driver.js";
+import { listMacosTabs } from "../drivers/macos-tabs.js";
 import type { RunningServer } from "../transport/unix-server.js";
 import { resolveScreenshotTtlMs } from "./limits.js";
 import { ContextRegistry } from "./registry.js";
 import { pruneScreenshots } from "./screenshot-retention.js";
 import { startServer } from "./server.js";
 import { DaemonService } from "./service.js";
+import { isStopped } from "./stopped.js";
 
 type LogFn = (event: string, fields?: Record<string, unknown>) => void;
 
@@ -44,7 +45,7 @@ function buildService(paths: Paths, bridge: ExtensionBridge): DaemonService {
     paths,
     extensionBridge: bridge,
     extensionDriver,
-    macosDriver: new MacosTabDriver(),
+    macosTabs: listMacosTabs,
   });
   wireSidePanel(service, bridge);
   return service;
@@ -130,6 +131,8 @@ async function serve(paths: Paths, service: DaemonService, bridge: ExtensionBrid
   service.onShutdown(() => void stop("shutdown"));
   handleSignals(stop, log);
   log("started", { socket: paths.socket, extensionSocket: paths.extensionSocket });
+  // `atc shutdown` ran while this one was starting, or a browser that still has an older atc started it.
+  if (isStopped(paths)) await stop("atc shutdown");
 }
 
 async function pruneOldScreenshots(paths: Paths): Promise<void> {

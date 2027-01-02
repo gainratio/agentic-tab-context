@@ -1,43 +1,23 @@
-/** Viewport screenshot masking for managed windows; see the extension's capture.js. */
+/** Covers secret fields for a screenshot of a managed window, with the same page code as the extension. */
 import type { Page } from "playwright-core";
+import { type PageOp, pageExpression } from "../page-agent.js";
 
-const MASK_SECRETS = `(() => {
-  const selector = 'input[type="password"],[autocomplete~="one-time-code"],[autocomplete*="cc-"],canvas,video';
-  function region(doc, offsetX, offsetY) {
-    if (!doc.documentElement) return;
-    for (const element of doc.querySelectorAll(selector)) addMask(element, offsetX, offsetY);
-    for (const frame of doc.querySelectorAll("iframe")) maskFrame(frame, offsetX, offsetY);
-  }
-  function maskFrame(frame, offsetX, offsetY) {
-    const rect = frame.getBoundingClientRect();
-    let child = null;
-    try { child = frame.contentDocument; } catch { child = null; }
-    if (child && child.documentElement) region(child, offsetX + rect.left, offsetY + rect.top);
-    else addRect(offsetX + rect.left, offsetY + rect.top, rect.width, rect.height);
-  }
-  function addMask(element, offsetX, offsetY) {
-    const rect = element.getBoundingClientRect();
-    addRect(offsetX + rect.left, offsetY + rect.top, rect.width, rect.height);
-  }
-  function addRect(left, top, width, height) {
-    if (width === 0 || height === 0) return;
-    const mask = document.createElement("div");
-    mask.dataset.atcRedact = "1";
-    mask.style.cssText = "position:fixed;left:" + left + "px;top:" + top + "px;width:" + width + "px;height:" + height + "px;background:#111;z-index:2147483647;pointer-events:none";
-    document.documentElement.append(mask);
-  }
-  region(document, 0, 0);
-})()`;
-const UNMASK_SECRETS = `(() => {
-  for (const mask of document.querySelectorAll("[data-atc-redact]")) mask.remove();
-})()`;
-
-/** Mask secret controls and unreadable regions for the duration of `work`, always restoring the page. */
-export async function withScreenshotRedaction<T>(page: Page, redact: boolean, work: () => Promise<T>): Promise<T> {
-  if (redact) await page.evaluate(MASK_SECRETS);
+/** Cover them for the duration of `work`, always restoring the page. `all` also covers what atc can't look into. */
+export async function withSecretsCovered<T>(page: Page, all: boolean, work: () => Promise<T>): Promise<T> {
   try {
+    await inEveryFrame(page, { op: "mask", all });
     return await work();
   } finally {
-    if (redact) await page.evaluate(UNMASK_SECRETS).catch(() => undefined);
+    await inEveryFrame(page, { op: "unmask" }).catch(() => undefined);
   }
+}
+
+async function inEveryFrame(page: Page, op: PageOp): Promise<void> {
+  await Promise.all(page.frames().map(async (frame) => {
+    try {
+      await frame.evaluate(pageExpression(op));
+    } catch (error) {
+      if (!frame.isDetached()) throw error; // One that is gone can't be in the picture.
+    }
+  }));
 }

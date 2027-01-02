@@ -2,7 +2,7 @@
  * One builder per CLI command: validated positionals and flags -> one daemon Request.
  */
 import { resolve } from "node:path";
-import { PROFILE_PATTERN } from "../../contracts/patterns.js";
+import { KEYS, PROFILE_PATTERN } from "../../contracts/patterns.js";
 import type { Request } from "../../contracts/protocol.js";
 import { KEEPALIVE_MODES, type BindOptions, type BindingFilter, type BrowserName, type KeepAliveMode } from "../../contracts/types.js";
 import { definedOnly } from "../../daemon/params.js";
@@ -24,13 +24,20 @@ function buildOpen(parsed: Parsed): Request {
   return { method: "open", params };
 }
 
+/** The text to look for, given either way. */
+function queryOf(parsed: Parsed): string | undefined {
+  const text = positional(parsed, 0);
+  if (text !== undefined && parsed.values.has("query")) invalid(`${parsed.command}: pass the text either positionally or with --query, not both`);
+  if (text === "") invalid(`${parsed.command}: the text to look for must not be empty`);
+  return text ?? nonEmpty(parsed, "query");
+}
+
 /** Shared by `tabs` and `bind`: an optional positional query plus the tab filters. */
 function tabFilter(parsed: Parsed): BindOptions {
   const rawBrowser = nonEmpty(parsed, "browser");
-  const query = nonEmpty(parsed, "query") ?? positional(parsed, 0);
   return definedOnly<BindOptions>({
     tab: nonEmpty(parsed, "tab"),
-    query: query === "" ? undefined : query,
+    query: queryOf(parsed),
     url: nonEmpty(parsed, "url"),
     title: nonEmpty(parsed, "title"),
     browser: rawBrowser === undefined ? undefined : checkBrowser(parsed.command, rawBrowser),
@@ -108,18 +115,13 @@ function buildHistory(method: "back" | "forward" | "reload"): (parsed: Parsed) =
   return (parsed) => ({ method, params: contextFlag(parsed) });
 }
 
-const PRESS_KEYS =
-  /^(?:Enter|Escape|Tab|Space|Backspace|Delete|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/;
+/** What a key is called on the command line. */
+const keyName = (key: string): string => (key === " " ? "Space" : key);
 
 function buildPress(parsed: Parsed): Request {
   const raw = requiredPositional(parsed, 0, "key");
-  if (!PRESS_KEYS.test(raw)) {
-    invalid(`press: unsupported key "${raw}" (use Enter, Escape, Tab, Space, Backspace, Delete, ArrowUp/Down/Left/Right, Home, End, PageUp or PageDown)`);
-  }
-  return {
-    method: "press",
-    params: { ...contextFlag(parsed), ...(parsed.booleans.has("each") ? { each: true } : {}), key: raw === "Space" ? " " : raw },
-  };
+  const key = KEYS.find((known) => keyName(known) === raw) ?? invalid(`press: unsupported key "${raw}" (use ${KEYS.map(keyName).join(", ")})`);
+  return { method: "press", params: { ...contextFlag(parsed), ...(parsed.booleans.has("each") ? { each: true } : {}), key } };
 }
 
 function buildFill(method: "type" | "select"): (parsed: Parsed) => Request {
@@ -173,8 +175,6 @@ export const COMMANDS: Readonly<Record<string, CommandSpec>> = {
       params: { ...contextFlag(p), target: parseTarget(p), file: resolve(requiredPositional(p, 0, "file")) },
     }),
   },
-  confirm: { positionals: ["id"], flags: [], build: (p) => ({ method: "confirm", params: { id: requiredPositional(p, 0, "id") } }) },
-  deny: { positionals: ["id"], flags: [], build: (p) => ({ method: "deny", params: { id: requiredPositional(p, 0, "id") } }) },
   audit: {
     positionals: ["limit?"],
     flags: [],

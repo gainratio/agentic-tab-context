@@ -5,8 +5,10 @@
 import { AtcError } from "../contracts/errors.js";
 import type { OkResponse } from "../contracts/protocol.js";
 import type { AuditTrail } from "./audit.js";
+import { openContexts } from "./context-resolve.js";
 import type { BrowserDriver, BrowserName, BrowserSession, LiveTab, TabContext } from "../contracts/types.js";
 import type { ExtensionBridge } from "../drivers/extension/bridge.js";
+import { macosTabRefusal } from "../drivers/macos-tabs.js";
 import { type Params, optionalBoolean, optionalBrowser, optionalString, parseBindOptions } from "./params.js";
 import type { ContextRegistry } from "./registry.js";
 import { isSensitiveUrl } from "./sensitive.js";
@@ -22,9 +24,7 @@ export interface BinderDeps {
   onKeepAlive?: (contextId: string, reused: boolean) => Promise<void>;
   extensionBridge?: ExtensionBridge;
   extensionDriver?: BrowserDriver;
-  macosDriver?: BrowserDriver;
-  /** Test/backward escape hatch; normal extension use requires a user share. */
-  env?: NodeJS.ProcessEnv;
+  macosTabs?: () => Promise<LiveTab[]>;
   audit?: AuditTrail;
 }
 
@@ -45,11 +45,14 @@ export class TabBinder {
   async bind(params: Params): Promise<OkResponse> {
     const options = parseBindOptions(params);
     const chosen = selectTabToBind(await this.discover(), options);
+    if (chosen.source === "macos") throw macosTabRefusal(chosen);
     assertNotSensitive(chosen);
-    assertSharedOrManaged(this.deps, chosen);
+    assertSharedOrManaged(this.deps.registry, chosen);
     // Binding a tab never changes the active target by itself; `--use` is explicit.
     const bound = await this.bindSerialized(chosen, options.use === true, false, options.workspace);
     this.record("bind", chosen, bound, "bound");
+    const open = openContexts(this.deps, options.workspace).length;
+    if (open > 1) bound.next = `${open} tabs are shared, so pass --context ${String(bound.context)} with every command for this one`;
     if (options.keepAlive === true && typeof bound.context === "string") {
       await this.deps.onKeepAlive?.(bound.context, bound.reused === true);
       return { ...bound, keepAlive: true };
@@ -89,8 +92,8 @@ export class TabBinder {
 
   async discover(): Promise<LiveTab[]> {
     await this.deps.extensionBridge?.settle();
-    const { registry, drivers, extensionDriver, macosDriver } = this.deps;
-    return collectAllTabs({ registry, drivers, ...(extensionDriver && { extensionDriver }), ...(macosDriver && { macosDriver }) });
+    const { registry, drivers, extensionDriver, macosTabs } = this.deps;
+    return collectAllTabs({ registry, drivers, ...(extensionDriver && { extensionDriver }), ...(macosTabs && { macosTabs }) });
   }
 
   private reuse(existing: TabContext, chosen: LiveTab, makeCurrent: boolean): OkResponse {
@@ -140,7 +143,6 @@ export class TabBinder {
 
   private driverForTab(tab: LiveTab): BrowserDriver {
     if (tab.source === "extension" && this.deps.extensionDriver !== undefined) return this.deps.extensionDriver;
-    if (tab.source === "macos" && this.deps.macosDriver !== undefined) return this.deps.macosDriver;
     return this.deps.driverFor(tab.browser);
   }
 }
@@ -164,9 +166,7 @@ function hostOf(url: string): string | undefined {
   }
 }
 
-function assertSharedOrManaged(deps: BinderDeps, tab: LiveTab): void {
-  if (tab.source !== "extension") return;
-  if (deps.registry.findOpenByTabId(tab.tabId) !== undefined) return;
-  if (deps.env?.ATC_ALLOW_AGENT_BIND === "1") return;
-  throw new AtcError("TAB_NOT_SHARED", "This tab has not been shared. Open the ATC side panel and choose Share first.", { tabId: tab.tabId });
+function assertSharedOrManaged(registry: ContextRegistry, tab: LiveTab): void {
+  if (tab.source !== "extension" || registry.findOpenByTabId(tab.tabId) !== undefined) return;
+  throw new AtcError("TAB_NOT_SHARED", 'this tab isn\'t shared; ask the person to click the Tab Context icon on it and choose "Let my assistant use this tab"', { tabId: tab.tabId });
 }

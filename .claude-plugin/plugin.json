@@ -1,7 +1,7 @@
 {
   "name": "agentic-tab-context",
-  "version": "0.5.2",
-  "description": "Use the browser tab you already have open instead of opening a new browser.",
+  "version": "0.6.0",
+  "description": "A tool that lets your coding assistant use the browser tab you already have open, still logged in as you. For Claude Code and Codex.",
   "author": { "name": "GainRatio" },
   "homepage": "https://github.com/gainratio/agentic-tab-context",
   "repository": "https://github.com/gainratio/agentic-tab-context",

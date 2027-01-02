@@ -7,7 +7,7 @@ import { resolvePaths } from "../contracts/paths.js";
 import type { ErrorResponse, Paths, Request, Response } from "../contracts/protocol.js";
 import { DAEMON_PROTOCOL_VERSION, PACKAGE_VERSION } from "../contracts/version.js";
 import { parseArgs, USAGE } from "./args.js";
-import { sendRequest } from "./client.js";
+import { makeRoom, sendRequest } from "./client.js";
 import { runSetup } from "./setup.js";
 
 export type Transport = (request: Request, paths: Paths, env: NodeJS.ProcessEnv) => Promise<Response>;
@@ -20,7 +20,9 @@ export interface MainIo {
 
 const RESERVED_KEYS = new Set(["ok", "error", "message"]);
 
-const defaultTransport: Transport = (request, paths, env) => sendRequest(request, paths, { env });
+/** Lines for the person go to stderr, so stdout stays one line of JSON. */
+const onNotice = (text: string): void => void process.stderr.write(`${text}\n`);
+const defaultTransport: Transport = (request, paths, env) => sendRequest(request, paths, { env, onNotice });
 
 function errorResponse(error: unknown): ErrorResponse {
   if (isAtcError(error)) {
@@ -50,11 +52,17 @@ async function run(argv: string[], env: NodeJS.ProcessEnv, transport: Transport)
     const parsed = parseArgs(argv);
     if ("help" in parsed) return { ok: true, usage: [...USAGE] };
     if ("version" in parsed) return { ok: true, version: PACKAGE_VERSION, protocol: DAEMON_PROTOCOL_VERSION };
-    if ("setup" in parsed) return runSetup(env);
+    if ("setup" in parsed) return await setUp(env);
     return await transport(parsed, resolvePaths(env), env);
   } catch (error) {
     return errorResponse(error);
   }
+}
+
+async function setUp(env: NodeJS.ProcessEnv): Promise<Response> {
+  const installed = runSetup(env);
+  await makeRoom(resolvePaths(env), { onNotice });
+  return installed;
 }
 
 export async function main(argv: string[], io?: MainIo): Promise<number> {

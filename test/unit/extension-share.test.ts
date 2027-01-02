@@ -1,7 +1,6 @@
 /**
- * Sensitive-tab enforcement: the CLI/agent `bind` path refuses sensitive URLs,
- * while the user-initiated extension share path allows them and never changes
- * the active context on its own.
+ * What `atc bind` may do: pick one of the tabs the person shared, never add one. Sharing itself
+ * comes from the extension and never changes the active context on its own.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,11 +31,8 @@ const MACOS: LiveTab = {
 /** A live-tab driver: lists fixed tabs and binds by id. */
 class FakeLiveDriver extends FakeDriver {
   readonly bound: string[] = [];
-  constructor(
-    name: "chrome" | "safari",
-    private readonly tabs: readonly LiveTab[],
-  ) {
-    super(name);
+  constructor(private readonly tabs: readonly LiveTab[]) {
+    super("chrome");
   }
   listTabs(): Promise<LiveTab[]> {
     return Promise.resolve([...this.tabs]);
@@ -51,7 +47,6 @@ let home: string;
 let registry: ContextRegistry;
 let service: DaemonService;
 let extension: FakeLiveDriver;
-let macos: FakeLiveDriver;
 let managed: FakeDriver;
 
 beforeEach(() => {
@@ -61,8 +56,7 @@ beforeEach(() => {
     statePath: paths.state,
     random: sequenceRandom([0x1001, 0x1002, 0x1003, 0x1004, 0x1005]),
   });
-  extension = new FakeLiveDriver("chrome", [SAFE, MAIL, FILE]);
-  macos = new FakeLiveDriver("safari", [MACOS]);
+  extension = new FakeLiveDriver([SAFE, MAIL, FILE]);
   managed = new FakeDriver("chrome");
   service = new DaemonService({
     registry,
@@ -70,7 +64,7 @@ beforeEach(() => {
     env: { ATC_ALLOW_AGENT_BIND: "1" },
     now: () => new Date("2026-01-01T00:00:00.000Z"),
     extensionDriver: extension,
-    macosDriver: macos,
+    macosTabs: () => Promise.resolve([MACOS]),
     driverFactory: (browser) => (browser === "chrome" ? managed : new FakeDriver(browser)),
   });
 });
@@ -85,22 +79,16 @@ async function openManaged(): Promise<string> {
   return opened.context;
 }
 
-describe("sensitive-tab enforcement", () => {
-  it("refuses an unshared extension tab by default", async () => {
-    const strict = new DaemonService({
-      registry,
-      paths: resolvePaths({ ATC_HOME: home }),
-      env: {},
-      extensionDriver: extension,
-      driverFactory: () => managed,
-    });
-    expect(await strict.handle({ method: "bind", params: { tab: SAFE.tabId } })).toMatchObject({ ok: false, error: "TAB_NOT_SHARED" });
+describe("atc bind", () => {
+  it("refuses a tab the person didn't share, even with the old ATC_ALLOW_AGENT_BIND setting on", async () => {
+    expect(await service.handle({ method: "bind", params: { tab: SAFE.tabId } })).toMatchObject({ ok: false, error: "TAB_NOT_SHARED" });
     expect(extension.bound).toEqual([]);
   });
 
-  it("binds safe tabs through the agent path without silently retargeting the current tab", async () => {
+  it("finds a shared tab again without changing the current one", async () => {
+    const context = await service.shareFromExtension(SAFE.tabId);
     const bound = await service.handle({ method: "bind", params: { tab: SAFE.tabId } });
-    expect(bound).toMatchObject({ ok: true, source: "extension", tabId: SAFE.tabId, current: false });
+    expect(bound).toMatchObject({ ok: true, context, source: "extension", tabId: SAFE.tabId, current: false, reused: true });
     expect(extension.bound).toEqual([SAFE.tabId]);
   });
 

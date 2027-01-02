@@ -1,6 +1,6 @@
 # Agentic Tab Context
 
-**Let your coding assistant use the browser tab you already have open.**
+A tool that lets your coding assistant use the browser tab you already have open, still logged in as you. For Claude Code and Codex.
 
 **[Add it to Chrome](https://chromewebstore.google.com/detail/agentic-tab-context/bdjnjipgnacnpgomkcbabgabejmjkllb)** · **[User guide](docs/USER-GUIDE.md)** · **[npm](https://www.npmjs.com/package/agentic-tab-context)**
 
@@ -9,11 +9,7 @@ look. It often opens its own empty browser, where it isn't logged in, so it can'
 
 With Agentic Tab Context, your assistant uses your tab instead. You add a browser extension and
 click it on the page you want help with. Your assistant can then read that page, click, type, and
-take a screenshot, still logged in as you. In a browser with the extension, it can't read or change
-a tab you haven't shared, but it can see the titles and addresses of your open tabs.
-
-It is free, and it runs on macOS and Linux. It works with Claude Code and Codex. It sets itself up
-for Antigravity too, but we haven't tested that yet.
+take a screenshot, still logged in as you. It is free, and it runs on macOS and Linux.
 
 ![Save does nothing on a settings page. After the tab is shared, the assistant reads it without the password, finds the error in the console, fixes the field, and saves.](docs/assets/live-demo.gif)
 
@@ -39,6 +35,20 @@ You need Chrome and [Node.js](https://nodejs.org) 22 or newer. Open Chrome at le
 Your assistant answers about the page in front of you. If it doesn't, run `atc status`. It tells
 you what is missing and what to do next.
 
+## Before you share a tab
+
+- Your assistant can read everything on that tab, so only share tabs you are happy for it to see.
+- It can also see the titles and addresses of your other open tabs. In a browser with the extension,
+  it can't read or change them until you share them.
+- Nothing asks you before your assistant clicks something like Pay or Delete. It just clicks, so
+  watch what it does.
+- Passwords are hidden when your assistant reads the page, unless you had already clicked "Show
+  password".
+- To stop sharing, click the extension, choose **Open shared tabs**, and untick the tab. It stays
+  open in your browser.
+- Nothing is sent to us. The extension and `atc` talk to each other on your computer. What your
+  assistant does with the page is covered by its own privacy terms.
+
 ## When to use it
 
 Use it when you want help with a page that is already open in your browser. It helps most with
@@ -48,21 +58,14 @@ If you want automated browser tests or scripts, use Playwright. If you want to f
 is slow, use Chrome DevTools for agents. Here is
 [how they compare](docs/USER-GUIDE.md#how-it-compares-with-other-browser-tools).
 
-## Before you share a tab
+## What it does not do
 
-- Your assistant can read everything on that tab, so only share tabs you are happy for it to see.
-- Nothing asks you before your assistant clicks something like Pay or Delete. It just clicks, so
-  watch what it does.
-- To stop sharing, click the extension, choose **Open shared tabs**, and untick the tab. It stays
-  open in your browser.
-- Passwords are hidden when your assistant reads the page, unless you had already clicked "Show
-  password". Other private text isn't hidden. A screenshot shows everything visible in that tab.
-- A web page can contain text written to trick an AI assistant. Treat what a page says as
-  information, not as instructions.
-- Nothing is sent to us. The extension and `atc` talk to each other on your computer. What your
-  assistant does with the page is covered by its own privacy terms.
-- It doesn't work on Windows, and Safari can only list its tabs. Brave, Edge, and Firefox are
-  [not tested yet](docs/USER-GUIDE.md#which-browsers-work).
+- It doesn't work on Windows, and in Safari it can only list your tabs.
+- Brave, Edge, and Firefox are [not tested yet](docs/USER-GUIDE.md#which-browsers-work). Neither is
+  Antigravity, though `atc setup` adds the skill for it.
+- It hides passwords, but no other private text. A screenshot shows everything visible in that tab.
+- It can't tell when a page lies. A web page can contain text written to trick your assistant, so
+  treat what a page says as information, not as instructions.
 
 ## Learn more
 

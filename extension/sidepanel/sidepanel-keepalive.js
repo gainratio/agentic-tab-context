@@ -15,7 +15,7 @@ ATCUI.expiredBadge = function expiredBadge() {
 ATCUI.keepAliveButton = function keepAliveButton(row) {
   const on = row.keepAlive === true;
   const label = on ? `Stop keeping ${row.title} alive` : `Keep ${row.title} session alive`;
-  const title = on ? "Keep alive is on (click to turn off)" : "Keep tab awake and session alive while shared";
+  const title = on ? "Keep alive is on (click to turn off)" : "Keep this tab signed in while it is shared: the website is asked for the page again once a minute";
   const button = ATCUI.iconButton(row, "keepaliveTab", "keepalive", () => label, title, "pulse");
   button.setAttribute("aria-pressed", on ? "true" : "false");
   if (on) button.classList.add("is-on");

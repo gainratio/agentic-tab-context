@@ -11,7 +11,7 @@ const feedback = document.getElementById("feedback");
 function describeStatus(status) {
   if (status.atcDaemon) return { ready: true, text: "Connected to atc" };
   if (String(status.atcHost || "").startsWith("missing")) return { ready: false, text: "Run `atc setup` in a terminal, then reopen this popup" };
-  return { ready: false, text: "Starting atc…" };
+  return { ready: false, text: "atc isn't running yet. If you shut it down, any atc command starts it again." };
 }
 
 function applyStatus(status) {
@@ -64,13 +64,13 @@ function permissionPattern(url) {
 
 /** Ask for site access inside the button click, before any other await. */
 async function ensureHostAccess(tab) {
-  if (!tab || !isHttpUrl(tab.url)) return false;
-  if (permissionPattern(tab.url) === null) return false;
+  const pattern = permissionPattern(tab?.url);
+  if (pattern === null) return false;
   if (chrome.permissions === undefined || typeof chrome.permissions.request !== "function") return true;
   try {
     // Share asks only for this origin. Screenshots use a separate, explicit
     // all-sites opt-in in the side panel because captureVisibleTab needs it.
-    return (await chrome.permissions.request({ origins: [permissionPattern(tab.url)] })) === true;
+    return (await chrome.permissions.request({ origins: [pattern] })) === true;
   } catch {
     return false;
   }
@@ -93,13 +93,7 @@ async function toggleTabKeepAlive() {
   const reply = await request({ type: "atc:tab-keepalive", tabId: tab.id, enabled });
   keepAliveToggle.disabled = false;
   if (!reply.ok) { keepAliveToggle.checked = !enabled; return showText(`Could not update keep-alive: ${reply.message || "try again"}`); }
-  showText(enabled ? "Keep-alive on — this tab will stay awake and signed in." : "Keep-alive off for this tab.");
-}
-
-async function pinActiveTab() {
-  const tab = await activeTab();
-  if (!tab?.id) return { ok: false, message: "No active tab is available." };
-  return request({ type: "atc:pin", tabId: tab.id });
+  showText(enabled ? "Keep-alive on. The website is asked for this page again once a minute." : "Keep-alive off for this tab.");
 }
 
 function showText(text) {
@@ -115,20 +109,20 @@ function showFeedback(reply) {
   );
 }
 
+/** A sensitive site needs a second yes, here as in the side panel. */
 async function bindActiveTab() {
+  const tab = activeTabSnapshot ?? (await activeTab().catch(() => undefined));
+  const { sensitive, supported, category, site } = ATCState.classifyUrl(tab?.url);
+  if (!sensitive || !supported) return shareTab(tab, "");
+  ATCQuestion.shareSensitive(ATCState.hostOf(tab.url), category, () => void shareTab(tab, site));
+}
+
+/** Shares the tab this popup shows, even if another one came to the front meanwhile. */
+async function shareTab(tab, site) {
   bindButton.disabled = true;
-  try {
-    const tab = activeTabSnapshot ?? (await activeTab());
-    if (!(await ensureHostAccess(tab))) {
-      showText("Site access was not granted, so this tab was not shared.");
-      return;
-    }
-    showFeedback(await pinActiveTab());
-  } catch {
-    showFeedback({ ok: false, message: "Could not read the active tab. Reopen this popup." });
-  } finally {
-    bindButton.disabled = false;
-  }
+  if (await ensureHostAccess(tab)) showFeedback(await request({ type: "atc:pin", tabId: tab.id, site }));
+  else showText("Site access was not granted, so this tab was not shared.");
+  bindButton.disabled = false;
 }
 
 async function activeWindowId() {
@@ -179,6 +173,7 @@ function startPopup() {
   openSharedButton.addEventListener("click", () => void openSharedTabs());
   keepAliveToggle?.addEventListener("change", () => void toggleTabKeepAlive());
   watchStatusChanges();
+  ATCQuestion.start({ alone: true, onAnswered: () => window.close() });
   void showStatus();
   void showTab();
 }

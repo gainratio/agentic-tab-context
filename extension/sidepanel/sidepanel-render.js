@@ -32,7 +32,7 @@ ATCUI.summaryText = function summaryText(shared) {
   if (ATCUI.state.connection === "error") return ATCUI.state.connectionMessage || "atc isn't connected.";
   if (ATCUI.state.connection === "loading") return "Connecting to atc…";
   if (shared === 0) return "Nothing is shared right now. Choose a tab below to get started.";
-  return "Only tabs you share are visible to your assistant.";
+  return "Your assistant can see the title and address of every open tab. It can read or use a page only after you share that tab.";
 };
 
 ATCUI.renderHeader = function renderHeader() {

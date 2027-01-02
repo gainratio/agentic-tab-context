@@ -8,8 +8,9 @@
  */
 import type { Socket } from "node:net";
 import { tokenMatches } from "../contracts/auth.js";
-import type { Paths, Request, RequestEnvelope, Response, ResponseEnvelope } from "../contracts/protocol.js";
+import type { NoticeEnvelope, Paths, Request, RequestEnvelope, Response, ResponseEnvelope } from "../contracts/protocol.js";
 import { readLines, writeLine } from "../transport/lines.js";
+import { withNotice } from "../transport/notices.js";
 import { type RunningServer, listenOwnerOnly } from "../transport/unix-server.js";
 import { isRecord } from "./params.js";
 import type { DaemonService } from "./service.js";
@@ -54,9 +55,9 @@ export function startServer(service: DaemonService, paths: Paths, options: Serve
 
 function serveConnection(socket: Socket, service: DaemonService, queue: KeyedQueue, options: ServerOptions): void {
   readLines(socket, MAX_LINE_BYTES, {
-    onLine: (line) => void dispatchLine(line, service, queue, options).then((envelope) => writeLine(socket, envelope)),
+    onLine: (line) => void dispatchLine(line, service, queue, options, (notice) => writeLine(socket, notice)).then((envelope) => writeLine(socket, envelope)),
     onOverflow: () => {
-      writeLine(socket, invalidEnvelope(-1, "request line too long"));
+      writeLine(socket, invalidEnvelope(-1, "this command takes more than 1 MiB, so nothing was done"));
       socket.end();
     },
   });
@@ -67,9 +68,10 @@ async function dispatchLine(
   service: DaemonService,
   queue: KeyedQueue,
   options: ServerOptions,
+  tell: (notice: NoticeEnvelope) => void,
 ): Promise<ResponseEnvelope> {
   try {
-    return await dispatchParsed(parseEnvelope(line), service, queue, options);
+    return await dispatchParsed(parseEnvelope(line), service, queue, options, tell);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { id: -1, response: { ok: false, error: "INTERNAL", message } };
@@ -81,6 +83,7 @@ async function dispatchParsed(
   service: DaemonService,
   queue: KeyedQueue,
   options: ServerOptions,
+  tell: (notice: NoticeEnvelope) => void,
 ): Promise<ResponseEnvelope> {
   if ("response" in parsed) return parsed;
   if (!tokenMatches(options.authToken, parsed.auth)) {
@@ -88,9 +91,11 @@ async function dispatchParsed(
   }
   const started = Date.now();
   const { key, request } = service.route(parsed.request, parsed.workspace);
-  const response = await queue.run(key, () => service.handle(request));
+  const { id } = parsed;
+  const notice = (text: string): void => { if (parsed.notices) tell({ id, notice: text }); };
+  const response = await queue.run(key, () => withNotice(notice, () => service.handle(request)));
   options.onRequest?.(logEntry(parsed, response, Date.now() - started));
-  return { id: parsed.id, response };
+  return { id, response };
 }
 
 function parseEnvelope(line: string): RequestEnvelope | ResponseEnvelope {
@@ -108,15 +113,16 @@ function parseEnvelope(line: string): RequestEnvelope | ResponseEnvelope {
   if (!isRecord(value.request) || typeof value.request.method !== "string") {
     return invalidEnvelope(id, "envelope request must be an object with a string method");
   }
-  return envelope(id, value.request, value.auth, value.workspace);
+  return envelope(id, value);
 }
 
-function envelope(id: number, request: unknown, auth: unknown, workspace: unknown): RequestEnvelope {
+function envelope(id: number, { request, auth, workspace, notices }: Record<string, unknown>): RequestEnvelope {
   return {
     id,
     request: request as Request,
     ...(typeof auth === "string" ? { auth } : {}),
     ...(typeof workspace === "string" && workspace.trim() !== "" ? { workspace } : {}),
+    ...(notices === true ? { notices } : {}),
   };
 }
 

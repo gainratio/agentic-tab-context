@@ -8,6 +8,7 @@ import { closeSync, openSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import type { Paths } from "../contracts/protocol.js";
+import { isStopped } from "./stopped.js";
 
 /** The subset of a spawned child the caller needs. */
 export interface SpawnedProcess {
@@ -31,6 +32,11 @@ function defaultSpawn(command: string, args: readonly string[], options: SpawnOp
   const child = spawn(command, [...args], options);
   child.on("error", () => undefined);
   return child;
+}
+
+/** For the browser, which starts the daemon by itself: not after `atc shutdown`. */
+export async function autoStartDaemon(paths: Paths, options: SpawnDaemonOptions = {}): Promise<void> {
+  if (!isStopped(paths)) await spawnDaemon(paths, options);
 }
 
 /** Spawn the background daemon detached from the caller's stdio. */

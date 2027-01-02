@@ -1,7 +1,8 @@
-/** Capture belongs to a live daemon connection and ends when that connection does. */
+/** Sharing and capture belong to one connection with atc. They end with it, and the next one starts with nothing. */
 import { runCommand } from "./commands.js";
 import { send } from "./native.js";
-import { clearWatched, runPageOp } from "./page.js";
+import { runPageOp } from "./page.js";
+import { stopSharingAll } from "./shared.js";
 
 let captureConnected = false;
 let captureGeneration = 0;
@@ -9,10 +10,8 @@ let captureCleanup = Promise.resolve();
 
 export async function setCaptureConnection(connected) {
   captureConnected = connected;
-  if (!connected) {
-    captureGeneration += 1;
-    captureCleanup = captureCleanup.then(stopWatching);
-  }
+  captureGeneration += 1;
+  captureCleanup = captureCleanup.then(endAll);
   await captureCleanup;
 }
 
@@ -27,7 +26,7 @@ export async function runConnectedCommand(command) {
   await runCommand(command);
 }
 
-async function stopWatching() {
-  const tabs = await clearWatched();
-  await Promise.all([...tabs].map((tabId) => runPageOp(tabId, { op: "unwatch" }).catch(() => undefined)));
+async function endAll() {
+  const tabs = await stopSharingAll();
+  await Promise.all([...tabs.keys()].map((tabId) => runPageOp(tabId, { op: "unwatch" }).catch(() => undefined)));
 }

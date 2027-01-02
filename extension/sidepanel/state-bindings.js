@@ -118,6 +118,7 @@ function tabRisk(classified, needsAccess, tabId) {
     supported: classified.supported,
     unsupported: classified.unsupported,
     category: classified.category,
+    site: classified.site,
     needsAccess: needsAccess[tabId] === true,
   };
 }

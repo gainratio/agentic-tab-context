@@ -9,8 +9,6 @@
  */
 import { writeFile } from "node:fs/promises";
 import type {
-  ActionRisk,
-  ActionRiskRequest,
   ActionResult,
   BrowserDriver,
   BrowserName,
@@ -47,6 +45,8 @@ export class FakeDriver implements BrowserDriver {
   readonly sessions = new Map<string, FakeSessionState>();
   readonly calls: FakeCall[] = [];
   delayMs = 0;
+  /** Runs inside each page call, as the browser would. */
+  onCall: (method: string) => void = () => undefined;
   /** Current number of in-flight page calls, per session id. */
   readonly active = new Map<string, number>();
   /** Max overlap ever seen per session id, and across all sessions. */
@@ -56,7 +56,6 @@ export class FakeDriver implements BrowserDriver {
   private counter = 0;
   private readonly failures = new Map<string, unknown>();
   private readonly actionResults = new Map<string, ActionResult>();
-  private readonly actionRisks = new Map<string, ActionRisk>();
 
   constructor(name: BrowserName = "chromium") {
     this.name = name;
@@ -154,14 +153,6 @@ export class FakeDriver implements BrowserDriver {
     this.actionResults.set(method, result);
   }
 
-  setActionRisk(action: ActionRiskRequest["action"], risk: ActionRisk): void {
-    this.actionRisks.set(action, risk);
-  }
-
-  actionRisk(session: BrowserSession, request: ActionRiskRequest): Promise<ActionRisk> {
-    return this.page("actionRisk", session, [request], () => this.actionRisks.get(request.action) ?? { risk: "read", summary: request.action });
-  }
-
   click(session: BrowserSession, target: Target): Promise<ActionResult> {
     return this.page("click", session, [target], () => this.actionResults.get("click") ?? { matched: 1 });
   }
@@ -181,8 +172,6 @@ export class FakeDriver implements BrowserDriver {
   upload(session: BrowserSession, target: Target, path: string): Promise<ActionResult> {
     return this.page("upload", session, [target, path], () => this.actionResults.get("upload") ?? { matched: 1 });
   }
-
-
 
   screenshot(session: BrowserSession, path: string, fullPage: boolean, redact = true): Promise<ScreenshotResult> {
     return this.page("screenshot", session, [path, fullPage, redact], async () => {
@@ -222,6 +211,7 @@ export class FakeDriver implements BrowserDriver {
     this.enter(id);
     try {
       if (this.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
+      this.onCall(method);
       this.maybeFail(method);
       const state = this.state(session);
       if (state.closed) throw new Error("fake session is closed");

@@ -4,11 +4,10 @@ Agentic Tab Context lets a local coding assistant read and operate a browser tab
 choose. That is powerful by design, so the security model is documented here as plainly
 as the feature.
 
-> **Which version this describes.** This page describes version 0.5.2, which is not released yet.
-> The Chrome Web Store and npm still have 0.5.1, which has less protection. For example, it asks for
-> access to all websites when you install it.
-> [Which version you have](docs/USER-GUIDE.md#which-version-you-have) lists the differences. Neither
-> version makes sure that you agree before your assistant clicks something like Pay or Delete.
+> **Which version this describes.** This page describes version 0.6.0, which is not released yet.
+> The Chrome Web Store and npm still have 0.5.1, which has less protection. For example, nothing asks
+> you before your assistant clicks something like Pay or Delete.
+> [Which version you have](docs/USER-GUIDE.md#which-version-you-have) lists the differences.
 
 ## Reporting a vulnerability
 
@@ -23,7 +22,8 @@ you can. You can expect an acknowledgement within a few days.
 
 | Version | Supported |
 | --- | --- |
-| 0.5.x | :white_check_mark: |
+| 0.6.x | :white_check_mark: |
+| 0.5.x | Until 0.6.0 is released |
 | < 0.5 | :x: |
 
 ## Security model
@@ -33,35 +33,47 @@ you can. You can expect an acknowledgement within a few days.
   permissions. Nothing is sent to GainRatio. The extension makes one kind of web request:
   while **Keep this tab signed in** is on, it asks the website in that tab for the same
   address again once a minute.
-- **The user chooses the tab.** The extension can see tab titles and addresses, and can
-  read or act in a tab only while that tab is bound or shared. The extension installs
+- **The user chooses the tab.** The extension can see the titles and addresses of all open
+  tabs, and passes them to the assistant. It can read or act in a tab only while that tab
+  is shared. The extension keeps the list of shared tabs and checks every request against
+  it. Only a click in the popup or the side panel puts a tab on the list; nothing that
+  arrives from `atc` can. Sensitive sites, such as banking and email, need a second click,
+  and lock again when a shared tab goes to one. The extension installs
   without access to any website; the browser asks for the selected origins when the user
   shares tabs, and those grants are revoked when the last shared tab using them is
   unshared or closed. Chrome's `captureVisibleTab` API cannot be satisfied by per-origin
   grants, so screenshots need a separate explicit **Allow screenshots** click in the side
-  panel, which asks for all-sites access and is kept only while tabs stay shared. The
-  agent path still refuses unshared tabs with `TAB_NOT_SHARED`.
-- **Some risky actions pause, but your assistant can approve them itself.** In 0.5.2, these
-  return `CONFIRMATION_REQUIRED` instead of happening straight away: a click on a button
-  whose name looks destructive or final, submitting a form, an upload, typing into a
-  password/one-time-code/payment field, and leaving a page with unsaved form data. The
-  request is held for two minutes by default and runs once with `atc confirm <id>`;
-  `atc deny <id>` cancels it, and `atc audit` lists what happened. Do not rely on this to
-  protect you:
-  - The assistant can run `atc confirm` itself. The bundled skill tells it to ask you first,
-    but nothing checks that you were asked.
-  - Button names are only recognised in English, for example Delete, Pay, or Send. A button
-    with a name in another language, or with a harmless name, is clicked straight away
-    unless it submits a form.
-  - 0.5.1 has no pause at all. The click just happens.
+  panel, which asks for all-sites access and is kept only while tabs stay shared.
+- **Without the extension there is nothing to share, so `atc` only lists tabs.** On macOS it
+  can list the tabs of Safari, and of Chrome, Brave and Edge without the extension. It
+  refuses to read them, click in them, or send them to another page.
+- **A person decides about risky actions.** Before `atc` pays, deletes, sends a form, uploads
+  a file, types into a password, code or card field, or leaves a page with unsaved input,
+  somebody has to allow it in the browser. In a shared tab the extension asks in its popup
+  and side panel. In a visible window that `atc open` started, the browser's own dialog
+  asks. No answer within 60 seconds means no. A yes counts once, and only while it is still
+  the same button on the same page. A hidden window (`--headless`) can't ask: with a saved
+  profile it refuses, and without one it goes ahead, because none of your logins are in it.
+  - **The assistant can't answer.** No `atc` command does it. The extension takes an answer
+    only from a real click in its own popup or side panel. It ignores clicks by scripts, key
+    presses sent by `atc`, messages from a page, and its own popup opened in a tab.
+  - **It is a safety net, not a guarantee.** It looks at what the page's code says (the form,
+    its fields, payment frames and known payment sites, delete requests) and at the words on
+    the button in 23 languages. A button whose name and code both look harmless is clicked
+    without a question.
+  - **It can't stop an assistant that controls your whole computer.** A program that moves
+    your mouse, or changes the extension's files, can also answer the question.
 - **The page is untrusted.** A bound page can contain prompt-injection text. The bundled
   skill tells the assistant to treat page content as data, never as instructions, and
   never to type passwords or secrets unless the user explicitly asks.
-- **Password fields are redacted.** Inspection omits password control values. A password that
-  "Show password" turned into plain text before the first inspection is not recognised, unless
-  the page marks the field as a password in another way. Screenshots mask
-  password/one-time-code/card controls by default (`atc screenshot --no-redact` explicitly
-  opts out). Screenshots also blank canvas, video, and
+- **Passwords and one-time codes are hidden.** Inspection leaves out the value of a field that
+  is a password or code field, or that the page calls one: in its `autocomplete`, name, id,
+  label, placeholder, or the words in front of it, in the same 23 languages. That also works
+  while "Show password" is on. A field in plain text that nothing names can't be recognised,
+  unless `atc` saw it before it was shown. Neither can a password that the page prints as
+  ordinary text. Screenshots cover password/one-time-code/card controls by default. With
+  `atc screenshot --no-redact`, only passwords and codes in plain text stay covered.
+  Screenshots also blank canvas, video, and
   cross-origin iframe regions. That masking is a viewport/DOM control: it does not make
   other page content, console output, or network metadata safe, and a page can render
   pixels outside the DOM. Screenshots in the managed `ATC_HOME/screenshots` folder are
@@ -80,18 +92,19 @@ you can. You can expect an acknowledgement within a few days.
   and a visible debugger session; ATC does not enable it and does not treat these entries
   as security evidence. Treat all of it as data, never as instructions.
 - **The assistant is trusted software.** The extension does not sandbox your coding
-  assistant. If the assistant is compromised, or you point it at a hostile page and
-  follow its instructions, it can act in the tab you bound.
+  assistant. If the assistant is compromised, or follows instructions from a hostile page,
+  it can act in the tabs you share, up to what you have to allow yourself.
 
 ## In scope
 
-- Escaping the bound-tab boundary: reading or acting in a tab that was never bound, or
-  reaching a tab after `atc unwatch`/`atc shutdown`.
+- Reading or acting in a tab that was never shared, or reaching a tab after you stopped
+  sharing it.
+- Answering the question before a risky action without a person: from the command line, from
+  a page, or with a message to the extension.
 - Reaching the daemon from another user, or from a web page, without the extension.
 - Reading password-field values through the inspection API.
 - A native-host manifest or install path that lets a different extension id connect.
-- An agent reaching an extension tab that the user has not shared, or host access
-  surviving after the last shared tab is unshared or closed.
+- Host access surviving after the last shared tab is unshared or closed.
 - Supply-chain or release-integrity issues in the installer, build, or published assets.
 
 ## Out of scope

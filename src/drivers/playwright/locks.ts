@@ -1,15 +1,15 @@
 /**
  * Profile directory validation and lock guards for persistent browser contexts.
  */
-import { readlink } from "node:fs/promises";
+import { mkdir, readlink } from "node:fs/promises";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { AtcError } from "../../contracts/errors.js";
 
 /** User-data dirs currently owned by a session in this process (all driver instances). */
 const profilesInUse = new Set<string>();
 
-export function validateProfileName(profile: string): string {
+function validateProfileName(profile: string): string {
   const invalid = profile === "" || profile === "." || profile === ".." || /[/\\\0]/.test(profile);
   if (invalid) {
     throw new AtcError("INVALID_ARGUMENT", "Profile name must be a non-empty name without path separators", {
@@ -19,16 +19,26 @@ export function validateProfileName(profile: string): string {
   return profile;
 }
 
-export function claimProfile(profileDir: string, profile: string): void {
+/** Reserves a saved profile for one window and returns its folder. */
+export async function claimProfile(profilesDir: string, profile: string): Promise<string> {
+  const profileDir = resolve(profilesDir, validateProfileName(profile));
   if (profilesInUse.has(profileDir)) throw profileInUse(profile);
   profilesInUse.add(profileDir);
+  try {
+    await assertNotLockedByOtherProcess(profileDir, profile);
+    await mkdir(profileDir, { recursive: true });
+    return profileDir;
+  } catch (error) {
+    releaseProfile(profileDir);
+    throw error;
+  }
 }
 
 export function releaseProfile(profileDir: string): void {
   profilesInUse.delete(profileDir);
 }
 
-export async function assertNotLockedByOtherProcess(profileDir: string, profile: string): Promise<void> {
+async function assertNotLockedByOtherProcess(profileDir: string, profile: string): Promise<void> {
   const owner = await readSingletonLock(profileDir);
   if (owner !== null && owner.host === hostname() && isProcessAlive(owner.pid)) {
     throw profileInUse(profile);

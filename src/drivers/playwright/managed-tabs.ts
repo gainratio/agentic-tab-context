@@ -2,11 +2,11 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "playwright-core";
 import { AtcError } from "../../contracts/errors.js";
-import type { BrowserSession, ConsoleEntry, LiveTab, NetworkEntry } from "../../contracts/types.js";
+import type { BrowserSession, ConsoleEntry, LiveTab } from "../../contracts/types.js";
 import type { ManagedBrowser } from "./executables.js";
 import { fireDisconnect } from "./helpers.js";
 import { releaseProfile } from "./locks.js";
-import { attachPageLogs, SeqLog } from "./logs.js";
+import { NetworkLog, SeqLog, attachPageLogs } from "./logs.js";
 import type { SessionState } from "./session.js";
 
 interface ManagedPage {
@@ -90,7 +90,7 @@ export class ManagedTabs {
   private newPage(owner: Owner, page: Page, initial?: SessionState): ManagedPage {
     const id = `managed:${this.browser}:${owner.root.id}:${owner.nextId++}`;
     const consoleLog = initial?.consoleLog ?? new SeqLog<ConsoleEntry>();
-    const networkLog = initial?.networkLog ?? new SeqLog<NetworkEntry>();
+    const networkLog = initial?.networkLog ?? new NetworkLog();
     if (initial === undefined) attachPageLogs(page, consoleLog, networkLog);
     return { id, page, consoleLog, networkLog };
   }
@@ -98,7 +98,7 @@ export class ManagedTabs {
   private binding(owner: Owner, tab: ManagedPage): SessionState {
     return {
       id: randomUUID(), ownerId: owner.root.id, tabId: tab.id,
-      profileDir: owner.root.profileDir, context: owner.root.context, page: tab.page,
+      profileDir: owner.root.profileDir, riskRule: owner.root.riskRule, context: owner.root.context, page: tab.page,
       consoleLog: tab.consoleLog, networkLog: tab.networkLog,
       disconnectCallbacks: [], disconnected: false,
     };

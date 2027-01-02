@@ -9,36 +9,33 @@ export interface TabCollectorDeps {
   registry: ContextRegistry;
   drivers: ReadonlyMap<BrowserName, BrowserDriver>;
   extensionDriver?: BrowserDriver;
-  macosDriver?: BrowserDriver;
+  macosTabs?: () => Promise<LiveTab[]>;
 }
 
 export async function collectAllTabs(deps: TabCollectorDeps): Promise<LiveTab[]> {
   const extTabs = (await deps.extensionDriver?.listTabs?.().catch(() => [])) ?? [];
   const extBrowsers = new Set(extTabs.map((t) => t.browser));
   const managedTabs = await collectManagedTabs(deps);
-  const macosTabs = ((await deps.macosDriver?.listTabs?.().catch(() => [])) ?? []).filter(
-    (t) => !extBrowsers.has(t.browser),
-  );
+  const macosTabs = ((await deps.macosTabs?.()) ?? []).filter((t) => !extBrowsers.has(t.browser));
   return attachContextIds(deps.registry, [...extTabs, ...managedTabs, ...macosTabs]);
 }
 
 async function collectManagedTabs(deps: TabCollectorDeps): Promise<LiveTab[]> {
   const unique = [...new Set(deps.drivers.values())].filter(
-    (driver) => driver !== deps.extensionDriver && driver !== deps.macosDriver && driver.name !== "extension" && driver.listTabs !== undefined,
+    (driver) => driver !== deps.extensionDriver && driver.name !== "extension" && driver.listTabs !== undefined,
   );
   const listed = (await Promise.all(unique.map((driver) => driver.listTabs?.().catch(() => []) ?? []))).flat();
   return listed.length > 0 ? listed : registryManagedTabs(deps.registry);
 }
 
-/** `open extension` selects the same existing tab as the extension driver's open operation. */
+/** `open extension` means the tab in front. Two browsers with the extension each have one. */
 export async function extensionTabToOpen(driver: BrowserDriver | undefined): Promise<LiveTab> {
   if (driver === undefined) throw new AtcError("UNSUPPORTED_BROWSER", "browser extension support is unavailable");
-  const tabs = (await driver.listTabs?.()) ?? [];
-  const chosen = tabs.find((tab) => tab.active);
-  if (chosen === undefined) {
+  const inFront = ((await driver.listTabs?.()) ?? []).filter((tab) => tab.active);
+  if (inFront.length === 0) {
     throw new AtcError("TARGET_NOT_FOUND", "no active tab is available in the browser extension; select a tab, then run `atc bind --tab <id>`");
   }
-  return chosen;
+  return selectTabToBind(inFront, {});
 }
 
 /** Fallback when no managed driver can list pages: describe open managed contexts from the registry. */
@@ -88,16 +85,17 @@ function includesIgnoreCase(haystack: string, needle: string): boolean {
 /**
  * Deterministic selection for `bind`:
  * 1. Exact 1 filtered candidate => pick it.
- * 2. Exact URL or title match among candidates => pick it if unique.
- * 3. Active tab among candidates (preferring extension > managed > macos) => pick it if unique.
+ * 2. With text to look for: the only candidate whose URL or title is exactly that.
+ * 3. Without any text: the only active tab (preferring extension > managed > macos).
  * 4. Otherwise fail with AMBIGUOUS_TARGET and return `candidates` so the caller never guesses.
  */
 export function selectTabToBind(tabs: readonly LiveTab[], filter: BindOptions): LiveTab {
   const candidates = filterTabs(tabs, filter);
-  if (candidates.length === 0) {
-    throw new AtcError("TARGET_NOT_FOUND", "No open browser tab matches the requested filter", { matched: 0 });
-  }
-  const chosen = candidates.length === 1 ? candidates[0] : (pickUniqueExactMatch(candidates, filter) ?? pickUniqueActiveMatch(candidates));
+  const [first, ...more] = candidates;
+  if (first === undefined) throw new AtcError("TARGET_NOT_FOUND", "No open browser tab matches the requested filter", { matched: 0 });
+  if (more.length === 0) return first;
+  const text = filter.query ?? filter.url ?? filter.title;
+  const chosen = text === undefined ? pickUniqueActiveMatch(candidates) : pickUniqueExactMatch(candidates, text);
   if (chosen !== undefined) return chosen;
   throw new AtcError(
     "AMBIGUOUS_TARGET",
@@ -106,9 +104,8 @@ export function selectTabToBind(tabs: readonly LiveTab[], filter: BindOptions): 
   );
 }
 
-function pickUniqueExactMatch(candidates: readonly LiveTab[], filter: BindOptions): LiveTab | undefined {
-  const needle = (filter.query ?? filter.url ?? filter.title ?? "").toLowerCase();
-  if (needle === "") return undefined;
+function pickUniqueExactMatch(candidates: readonly LiveTab[], text: string): LiveTab | undefined {
+  const needle = text.toLowerCase();
   const exact = candidates.filter((t) => t.url.toLowerCase() === needle || t.title.toLowerCase() === needle);
   return exact.length === 1 ? exact[0] : undefined;
 }

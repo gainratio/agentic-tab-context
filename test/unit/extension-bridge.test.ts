@@ -6,9 +6,9 @@ import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { type Socket, createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AtcError } from "../../src/contracts/errors.js";
-import { EXTENSION_NAVIGATION_TIMEOUT_MS } from "../../src/contracts/extension.js";
+import { EXTENSION_COMMAND_TIMEOUT_MS, EXTENSION_NAVIGATION_TIMEOUT_MS, EXTENSION_PROTOCOL_VERSION, type ExtensionAction } from "../../src/contracts/extension.js";
 import { resolvePaths } from "../../src/contracts/paths.js";
 import type { BindingView } from "../../src/contracts/types.js";
 import { ContextRegistry } from "../../src/daemon/registry.js";
@@ -16,10 +16,13 @@ import { DaemonService } from "../../src/daemon/service.js";
 import { ExtensionBridge } from "../../src/drivers/extension/bridge.js";
 import { ExtensionDriver } from "../../src/drivers/extension/driver.js";
 import { parseExtensionMessage } from "../../src/drivers/extension/messages.js";
+import { withNotice } from "../../src/transport/notices.js";
 
 type Json = Record<string, unknown>;
 const INSTANCE = "0a1b2c3d";
 const TAB = `ext:chromium-${INSTANCE}:7`;
+/** What the box promises the person: "No answer within a minute counts as no." */
+const A_MINUTE = 60_000;
 
 class FakeHost {
   commandHandler: ((command: Json) => void) | null = null;
@@ -88,7 +91,7 @@ let host: FakeHost;
 function daemon(): { service: DaemonService; registry: ContextRegistry } {
   const paths = resolvePaths({ ATC_HOME: dir });
   const registry = new ContextRegistry({ statePath: paths.state });
-  const service = new DaemonService({ registry, paths, env: { ATC_ALLOW_AGENT_BIND: "1" }, extensionBridge: bridge, extensionDriver: driver, driverFactory: () => driver });
+  const service = new DaemonService({ registry, paths, env: {}, extensionBridge: bridge, extensionDriver: driver, driverFactory: () => driver });
   return { service, registry };
 }
 
@@ -113,9 +116,9 @@ function wireSidePanel(service: DaemonService): void {
   });
 }
 
-async function connectBrowser(tabs: Json[] = [{ id: 7, url: "http://localhost:3000/app", title: "My App", active: true }]): Promise<void> {
+async function connectBrowser(tabs: Json[] = [{ id: 7, url: "http://localhost:3000/app", title: "My App", active: true }], protocol = EXTENSION_PROTOCOL_VERSION): Promise<void> {
   host = await FakeHost.connect(socketPath);
-  host.send({ type: "hello", browser: "chromium", instance: INSTANCE });
+  host.send({ type: "hello", browser: "chromium", instance: INSTANCE, protocol });
   host.send({ type: "tabs", tabs });
   await until(() => bridge.listTabs().length === tabs.length);
 }
@@ -129,6 +132,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   host?.socket.destroy();
   await bridge.close();
   rmSync(dir, { recursive: true, force: true });
@@ -151,7 +155,7 @@ describe("ExtensionBridge", () => {
     expect(bridge.listTabs()).toEqual([
       { tabId: TAB, browser: "chromium", source: "extension", url: "http://localhost:3000/app", title: "My App", active: true },
     ]);
-    expect(bridge.connected()).toEqual([{ key: `chromium-${INSTANCE}`, browser: "chromium", tabs: 1, protocol: 1, version: "" }]);
+    expect(bridge.connected()).toEqual([{ key: `chromium-${INSTANCE}`, browser: "chromium", tabs: 1, protocol: 3, version: "" }]);
   });
 
   it("binds a tab, starts console/network capture, and drives it with the navigation budget", async () => {
@@ -197,6 +201,50 @@ describe("ExtensionBridge", () => {
     await expect(reload).rejects.toMatchObject({ code: "ACTION_FAILED", message: "boom" });
   });
 
+  it("waits for the person's answer, and says at the command line where to give it", async () => {
+    await connectBrowser();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const heard: string[] = [];
+    const clicking = withNotice((text) => heard.push(text), () => bridge.dispatch(TAB, "page", { op: { op: "act" } }));
+    const command = await host.next();
+    expect(command).toMatchObject({ type: "command", protocol: 3 });
+    host.send({ type: "asking", id: command.id });
+    await vi.waitUntil(() => heard.length === 1);
+    expect(heard[0]).toMatch(/^Waiting for you: click the Tab Context icon in Chromium\./);
+
+    await vi.advanceTimersByTimeAsync(A_MINUTE);
+    host.send({ type: "result", id: command.id, ok: true, result: "done" });
+    expect(await clicking).toBe("done");
+  });
+
+  it("gives up on an extension that never comes back after asking", async () => {
+    await connectBrowser();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const heard: string[] = [];
+    const clicking = withNotice((text) => heard.push(text), () => bridge.dispatch(TAB, "page", {}));
+    const failed = expect(clicking).rejects.toMatchObject({ code: "TIMEOUT" });
+    host.send({ type: "asking", id: (await host.next()).id });
+    await vi.waitUntil(() => heard.length === 1);
+    await vi.advanceTimersByTimeAsync(A_MINUTE + EXTENSION_COMMAND_TIMEOUT_MS);
+    await failed;
+  });
+
+  it("only reads with an extension from before it asked the person", async () => {
+    await connectBrowser([{ id: 7, url: "http://localhost:3000/app", title: "My App", active: true }], 2);
+    const sent: Json[] = [];
+    host.commandHandler = (command) => { sent.push(command); host.send({ type: "result", id: command.id, ok: true, result: "read" }); };
+    const page = (op: string): [ExtensionAction, Json] => ["page", { op: { op } }];
+    const reads: [ExtensionAction, Json][] = [["location", {}], ["screenshot", {}], ["watch", {}], ["unwatch", {}], ["keepalive", { enabled: true }], page("inspect"), page("logs"), page("signature")];
+    for (const [action, payload] of reads) expect(await bridge.dispatch(TAB, action, payload)).toBe("read");
+    expect(sent).toHaveLength(reads.length);
+
+    const changes: [ExtensionAction, Json][] = [["navigate", { url: "https://example.test/" }], ["back", {}], ["forward", {}], ["reload", {}], page("act"), page("press"), page("upload"), ["page", {}]];
+    for (const [action, payload] of changes) {
+      await expect(bridge.dispatch(TAB, action, payload), JSON.stringify(payload)).rejects.toMatchObject({ code: "UNSUPPORTED_ACTION", message: expect.stringContaining("update the extension") });
+    }
+    expect(sent).toHaveLength(reads.length);
+  });
+
   it("closes the context when the user closes the bound tab", async () => {
     await connectBrowser();
     const binding = driver.bindTab(TAB);
@@ -219,33 +267,31 @@ describe("ExtensionBridge", () => {
     await expect(bridge.dispatch(TAB, "location")).rejects.toMatchObject({ code: "ACTION_FAILED" });
   });
 
-  it("closes disconnected daemon contexts once and starts capture when rebound", async () => {
+  it("closes disconnected daemon contexts once, and a tab has to be shared again afterwards", async () => {
     await connectBrowser();
     const { service, registry } = daemon();
-    const binding = service.handle({ method: "bind", params: { tab: TAB } });
+    const sharing = service.shareFromExtension(TAB);
     await host.answer({ ok: true });
-    const bound = await binding;
-    if (!bound.ok || typeof bound.context !== "string") throw new Error("binding did not create a context");
-    const session = registry.session(bound.context);
-    if (session === undefined) throw new Error("binding did not create a session");
+    const context = await sharing;
+    const session = registry.session(context);
+    if (session === undefined) throw new Error("sharing did not create a session");
     let closed = 0;
     driver.onDisconnect(session, () => (closed += 1));
     host.socket.destroy();
     await until(() => bridge.connected().length === 0);
     expect(closed).toBe(1);
-    expect(registry.get(bound.context)?.status).toBe("closed");
+    expect(registry.get(context)?.status).toBe("closed");
     expect(registry.current).toBeNull();
-    expect(await service.handle({ method: "inspect", params: { context: bound.context } })).toMatchObject({ ok: false, error: "CONTEXT_CLOSED" });
+    expect(await service.handle({ method: "inspect", params: { context } })).toMatchObject({ ok: false, error: "CONTEXT_CLOSED" });
     await connectBrowser();
-    const rebinding = service.handle({ method: "bind", params: { tab: TAB } });
+    expect(await service.handle({ method: "bind", params: { tab: TAB } })).toMatchObject({ ok: false, error: "TAB_NOT_SHARED" });
+    const again = service.shareFromExtension(TAB);
     expect(await host.answer({ ok: true })).toMatchObject({ action: "watch", tabId: 7 });
-    const rebound = await rebinding;
-    expect(rebound).toMatchObject({ ok: true, reused: false });
-    expect(rebound.ok && rebound.context).not.toBe(bound.context);
+    expect(await again).not.toBe(context);
     expect(closed).toBe(1);
   });
 
-  it("opens and rebinds one extension context without duplicating live tabs", async () => {
+  it("finds one shared tab again with open and bind, without duplicating it", async () => {
     await connectBrowser();
     const commands: Json[] = [];
     host.commandHandler = (command) => {
@@ -253,13 +299,13 @@ describe("ExtensionBridge", () => {
       host.send({ type: "result", id: command.id, ok: true, result: { url: "http://localhost:3000/app", title: "My App", aria: "" } });
     };
     const { service, registry } = daemon();
-    const opened = await service.handle({ method: "open", params: { browser: "extension" } });
-    if (!opened.ok || typeof opened.context !== "string") throw new Error("extension open failed");
-    expect(await service.handle({ method: "bind", params: { tab: TAB } })).toMatchObject({ ok: true, context: opened.context, reused: true });
-    expect(registry.get(opened.context)).toMatchObject({ source: "extension", tabId: TAB, browser: "chromium" });
-    expect(await service.handle({ method: "open", params: { browser: "extension" } })).toMatchObject({ ok: true, context: opened.context, reused: true });
+    expect(await service.handle({ method: "open", params: { browser: "extension" } })).toMatchObject({ ok: false, error: "TAB_NOT_SHARED" });
+    const context = await service.shareFromExtension(TAB);
+    expect(await service.handle({ method: "bind", params: { tab: TAB } })).toMatchObject({ ok: true, context, reused: true });
+    expect(registry.get(context)).toMatchObject({ source: "extension", tabId: TAB, browser: "chromium" });
+    expect(await service.handle({ method: "open", params: { browser: "extension" } })).toMatchObject({ ok: true, context, reused: true });
     const listed = await service.handle({ method: "tabs", params: {} });
-    expect(listed.ok && listed.tabs).toEqual([expect.objectContaining({ tabId: TAB, context: opened.context, source: "extension" })]);
+    expect(listed.ok && listed.tabs).toEqual([expect.objectContaining({ tabId: TAB, context, source: "extension" })]);
     expect(registry.openSessions()).toHaveLength(1);
     expect(commands.filter((command) => command.action === "watch")).toHaveLength(1);
   });

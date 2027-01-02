@@ -91,16 +91,17 @@ describe("keep-alive through DaemonService", () => {
     home = mkdtempSync(join(tmpdir(), "atc-keepalive-"));
     const paths = resolvePaths({ ATC_HOME: home });
     const tabs: LiveTab[] = [
-      { tabId: "macos:chrome:1:1", browser: "chrome", source: "macos", url: "https://app.example.com/work", title: "Work", active: true },
+      { tabId: "ext:chrome-0a1b2c3d:1", browser: "chrome", source: "extension", url: "https://app.example.com/work", title: "Work", active: true },
     ];
     driver = new LiveCapableDriver(tabs);
     const registry = new ContextRegistry({ statePath: paths.state, random: sequenceRandom([0x0101, 0x0202]) });
-    service = new DaemonService({ registry, paths, env: {}, macosDriver: driver, driverFactory: () => driver });
+    service = new DaemonService({ registry, paths, env: {}, extensionDriver: driver, driverFactory: () => driver });
   });
 
   afterEach(() => rmSync(home, { recursive: true, force: true }));
 
   it("enables keep-alive on bind --keep-alive and toggles via keepalive on/off/status", async () => {
+    await service.shareFromExtension("ext:chrome-0a1b2c3d:1");
     const bound = await service.handle({ method: "bind", params: { query: "Work", keepAlive: true } });
     expect(bound).toMatchObject({ ok: true, context: "ctx_0101", keepAlive: true });
     const [sessionId] = driver.sessionIds();

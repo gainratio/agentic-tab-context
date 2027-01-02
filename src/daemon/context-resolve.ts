@@ -20,10 +20,7 @@ export interface ResolveDeps {
 }
 
 export function openContexts(deps: Pick<ResolveDeps, "registry">, workspace?: string): TabContext[] {
-  return deps.registry
-    .list()
-    .filter((ctx) => ctx.status === "open")
-    .filter((ctx) => workspace === undefined || ctx.workspaceId === workspace);
+  return deps.registry.snapshot(workspace).contexts.filter((ctx) => ctx.status === "open");
 }
 
 export function soleOpenContextId(deps: Pick<ResolveDeps, "registry">, workspace?: string): string | null {

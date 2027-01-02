@@ -4,12 +4,15 @@
  * sends for tabs the user shared, and brokers the side panel's membership
  * requests. No page content crosses this worker.
  */
+import { answer, questionFor } from "./sw/approvals.js";
 import { KEEPALIVE_ALARM, dropKeepAliveTab, isTabKeepAlive, pulseKeepAliveTabs, refreshKeepAliveTab, setTabKeepAlive } from "./sw/keepalive.js";
 import { runConnectedCommand, setCaptureConnection } from "./sw/lifecycle.js";
 import { sweepHostPermissions, sweepHostPermissionsAfterTabClosed } from "./sw/permissions.js";
 import { activateContext, connect, isConnected, pinTab, requestBindings, setContextKeepAlive, setMessageHandler, shareTab, unshareContext } from "./sw/native.js";
-import { runPageOp, setWatched, watchedTabs } from "./sw/page.js";
+import { runPageOp } from "./sw/page.js";
+import { broadcast, isOwnPage, openSidepanel } from "./sw/pages.js";
 import { parseSidepanelMessage } from "./sw/requests.js";
+import { share, sharedTabs, stopSharing } from "./sw/shared.js";
 import { forgetTab, replacedTab } from "./sw/tab-events.js";
 import { pushTabs } from "./sw/tabs.js";
 
@@ -36,14 +39,14 @@ async function start() {
   await pushTabs();
 }
 
-async function pinActiveTab(tabId) {
-  const reply = await pinTab(tabId);
+async function pinActiveTab({ tabId, site }) {
+  const reply = await share(tabId, site, pinTab);
   if (reply.ok) broadcastMembershipChanged();
   return reply;
 }
 
 async function reinjectWatch(tabId, change) {
-  if (change.status !== "loading" || !(await watchedTabs()).has(tabId)) return;
+  if (change.status !== "loading" || !(await sharedTabs()).has(tabId)) return;
   await runPageOp(tabId, { op: "watch" }).catch(() => undefined);
 }
 
@@ -70,17 +73,6 @@ function broadcastMembershipChanged() {
   broadcast({ type: "atc:bindings-changed" });
 }
 
-function broadcast(message) {
-  try {
-    const result = chrome.runtime.sendMessage?.(message);
-    if (result !== undefined && result !== null && typeof result.catch === "function") {
-      result.catch(() => undefined);
-    }
-  } catch {
-    // No panel is open, or it was closed between events.
-  }
-}
-
 async function handleSidepanelRequest(request) {
   if (request.type === "atc:bindings") return requestBindings();
   if (request.type === "atc:open-sidepanel") return openSidepanel(request.windowId);
@@ -92,8 +84,9 @@ async function handleSidepanelRequest(request) {
 }
 
 function sidepanelAction(request) {
-  if (request.type === "atc:share") return () => shareTab(request.tabId);
+  if (request.type === "atc:share") return () => share(request.tabId, request.site, shareTab);
   if (request.type === "atc:unshare") return async () => {
+    await stopSharing(request.tabId);
     const reply = await unshareContext(request.context);
     if (reply.ok) await sweepHostPermissions().catch(() => undefined);
     return reply;
@@ -101,46 +94,6 @@ function sidepanelAction(request) {
   if (request.type === "atc:activate") return () => activateContext(request.context);
   if (request.type === "atc:keepalive") return () => setContextKeepAlive(request.context, request.enabled);
   return null;
-}
-
-/**
- * `chrome.sidePanel.open` needs a user gesture. The popup calls it directly
- * first; this worker path is the fallback and, where the API is unavailable
- * (e.g. Firefox), opens the same panel page in a normal browser tab.
- */
-async function openSidepanel(windowId) {
-  const target = await targetWindowId(windowId);
-  if (target === null) return { ok: false, message: "No browser window is available." };
-  if (await openSidePanelApi(target)) return { ok: true, mode: "sidepanel" };
-  return openPanelTab(target);
-}
-
-async function targetWindowId(windowId) {
-  if (Number.isSafeInteger(windowId) && windowId > 0) return windowId;
-  try {
-    return (await chrome.windows.getLastFocused()).id ?? null;
-  } catch {
-    return null;
-  }
-}
-
-async function openSidePanelApi(windowId) {
-  if (chrome.sidePanel === undefined || typeof chrome.sidePanel.open !== "function") return false;
-  try {
-    await chrome.sidePanel.open({ windowId });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function openPanelTab(windowId) {
-  try {
-    await chrome.tabs.create({ url: chrome.runtime.getURL("sidepanel/index.html"), windowId, active: true });
-    return { ok: true, mode: "tab" };
-  } catch {
-    return { ok: false, message: "Could not open the shared tabs panel." };
-  }
 }
 
 function listen(event, listener) {
@@ -160,7 +113,7 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
 });
 listen(chrome.tabs.onCreated, () => scheduleTabsChanged());
 const tabEventDeps = {
-  setWatched: (tabId, watched) => setWatched(tabId, watched),
+  stopSharing: (tabId) => stopSharing(tabId),
   dropKeepAlive: (tabId) => dropKeepAliveTab(tabId),
   sweepHostPermissions: (tabId) => sweepHostPermissionsAfterTabClosed(tabId),
   scheduleChanged: () => scheduleTabsChanged(),
@@ -175,7 +128,7 @@ for (const event of [chrome.tabs.onMoved, chrome.tabs.onAttached, chrome.tabs.on
 listen(chrome.tabs.onReplaced, (addedTabId, removedTabId) => void replacedTab(addedTabId, removedTabId, tabEventDeps));
 
 async function handlePopupMessage(message) {
-  if (message?.type === "atc:pin") return pinActiveTab(message.tabId);
+  if (message?.type === "atc:pin") return pinActiveTab(message);
   if (message?.type === "atc:status") {
     if (!isConnected()) void start();
     return chrome.storage.session.get(["atcHost", "atcDaemon"]);
@@ -185,15 +138,20 @@ async function handlePopupMessage(message) {
   return undefined;
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  const popup = ["atc:pin", "atc:status", "atc:tab-keepalive", "atc:tab-keepalive-status"].includes(message?.type);
-  if (popup) {
-    void handlePopupMessage(message).then(sendResponse, (e) => sendResponse({ ok: false, message: String(e) }));
-    return true;
-  }
+/** What one of our own pages asked for, or undefined for anything else. */
+function handlePageMessage(message, sender) {
+  if (!isOwnPage(sender)) return undefined;
+  if (message?.type === "atc:question") return Promise.resolve(questionFor(sender));
+  if (message?.type === "atc:answer") return Promise.resolve(answer(message, sender));
+  if (["atc:pin", "atc:status", "atc:tab-keepalive", "atc:tab-keepalive-status"].includes(message?.type)) return handlePopupMessage(message);
   const request = parseSidepanelMessage(message);
-  if (request === undefined) return false;
-  void handleSidepanelRequest(request).then(sendResponse, (e) => sendResponse({ ok: false, message: e instanceof Error ? e.message : String(e) }));
+  return request && handleSidepanelRequest(request);
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const reply = handlePageMessage(message, sender);
+  if (reply === undefined) return false;
+  void reply.then(sendResponse, (e) => sendResponse({ ok: false, message: e instanceof Error ? e.message : String(e) }));
   return true;
 });
 void start();

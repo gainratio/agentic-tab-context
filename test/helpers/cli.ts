@@ -20,10 +20,12 @@ function parse(stdout: string, code: number): CliResult {
   return { code, json: JSON.parse(lines.at(-1) ?? "{}") as Json, lines: lines.length };
 }
 
-export function cli(env: NodeJS.ProcessEnv): (...args: string[]) => Promise<CliResult> {
+export type Atc = (...args: string[]) => Promise<CliResult>;
+
+export function cli(env: NodeJS.ProcessEnv, bin = BIN): Atc {
   return async (...args) => {
     try {
-      const { stdout } = await run(process.execPath, [BIN, ...args], { env: { ...process.env, ...env } });
+      const { stdout } = await run(process.execPath, [bin, ...args], { env: { ...process.env, ...env } });
       return parse(stdout, 0);
     } catch (error) {
       const failed = error as { stdout?: string; code?: number };

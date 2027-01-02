@@ -1,7 +1,7 @@
 /** Reconciliation for tabs that move, close, attach, detach, or are replaced (S-20). */
 export function forgetTab(tabId, deps) {
   return Promise.allSettled([
-    deps.setWatched(tabId, false),
+    deps.stopSharing(tabId),
     deps.dropKeepAlive(tabId),
     deps.sweepHostPermissions(tabId),
   ]);

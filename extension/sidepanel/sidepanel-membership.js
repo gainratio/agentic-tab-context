@@ -78,7 +78,7 @@ ATCUI.unshareRow = async function unshareRow(row) {
   if (ATCUI.state.busy) return;
   const previous = ATCUI.state.snapshot;
   ATCUI.beginUnshare(row.context);
-  const reply = await ATCUI.sendOutcome("atc:unshare", { context: row.context });
+  const reply = await ATCUI.sendOutcome("atc:unshare", { tabId: row.id, context: row.context });
   ATCUI.state.busy = false;
   if (!reply.ok) return ATCUI.unshareFailed(row, previous, reply);
   await ATCUI.unshareSucceeded(row);

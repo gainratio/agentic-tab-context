@@ -6,19 +6,17 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { assertSafeScreenshotPath, assertSafeUploadPath, assertScreenshotRetentionBoundary } from "../contracts/path-policy.js";
 import type { Method, OkResponse, Paths } from "../contracts/protocol.js";
-import type { ActionRiskRequest, ActionResult, BrowserDriver, BrowserSession, TabContext } from "../contracts/types.js";
-import { assertActionEffect, guardAction, recordAction } from "./action-guard.js";
+import type { ActionResult, BrowserDriver, BrowserSession, TabContext, Target } from "../contracts/types.js";
+import { assertActionEffect, recordAction, recordRefusal } from "./action-outcome.js";
 import type { AuditTrail } from "./audit.js";
-import type { ConfirmationStore } from "./confirmations.js";
 import { type KeepAliveTracker, assertSessionAlive, keepAliveCommand } from "./keepalive.js";
 import { assertSnapshotFits, resolveInspectMaxChars, resolveScreenshotTtlMs } from "./limits.js";
 import { redactEntries } from "./log-shape.js";
-import { type Params, optionalBoolean, optionalNonNegativeInteger, optionalString, requireString, requireTarget } from "./params.js";
-import { redactText, redactUrl } from "./redaction.js";
+import { type Params, optionalBoolean, optionalNonNegativeInteger, optionalString, requireKey, requireString, requireTarget } from "./params.js";
+import { redactText, redactUrl, redactValue } from "./redaction.js";
 import type { ContextRegistry } from "./registry.js";
 import { fileTimestamp } from "./responses.js";
 import { pruneScreenshots } from "./screenshot-retention.js";
-import { describeTarget } from "../drivers/target.js";
 import { isRelativeUrl, resolveGotoUrl } from "./url.js";
 
 export interface Resolved {
@@ -28,8 +26,10 @@ export interface Resolved {
 }
 
 export type Handler = (params: Params) => Promise<OkResponse>;
-export type PageMethod = "goto" | "back" | "forward" | "reload" | "inspect" | "screenshot" | "console" | "network" | "click" | "type" | "select" | "press" | "upload" | "keepalive";
-type DriverOp<T> = (driver: BrowserDriver, session: BrowserSession, params: Params) => Promise<T>;
+type ActionMethod = "click" | "type" | "select" | "press" | "upload";
+type HistoryMethod = "back" | "forward" | "reload";
+export type PageMethod = ActionMethod | HistoryMethod | "goto" | "inspect" | "screenshot" | "console" | "network" | "keepalive";
+type ActionOp = (driver: BrowserDriver, session: BrowserSession) => Promise<ActionResult>;
 type EntriesOp = (driver: BrowserDriver, session: BrowserSession, since: number) => Promise<Array<{ seq: number }>>;
 
 export interface PageDeps {
@@ -39,8 +39,7 @@ export interface PageDeps {
   env?: NodeJS.ProcessEnv;
   now: () => Date;
   resolve: (params: Params) => Resolved;
-  confirmations: ConfirmationStore;
-  audit?: AuditTrail;
+  audit: AuditTrail;
 }
 
 /** Record the tab's latest URL/title; a stale value in `atc list` is harmless, so failures are ignored. */
@@ -66,25 +65,25 @@ export class PageCommands {
   handlers(): Record<PageMethod, Handler> & Partial<Record<Method, Handler>> {
     return {
       goto: (p) => this.goto(p),
-      back: (p) => this.navigate(p, (d, s) => d.back(s), undefined, { action: "navigate" }, "back"),
-      forward: (p) => this.navigate(p, (d, s) => d.forward(s), undefined, { action: "navigate" }, "forward"),
-      reload: (p) => this.navigate(p, (d, s) => d.reload(s), undefined, { action: "navigate" }, "reload"),
+      back: (p) => this.history(p, "back"),
+      forward: (p) => this.history(p, "forward"),
+      reload: (p) => this.history(p, "reload"),
       inspect: (p) => this.inspect(p),
       screenshot: (p) => this.screenshot(p),
       console: (p) => this.logEntries(p, (d, s, since) => d.console(s, since)),
       network: (p) => this.logEntries(p, (d, s, since) => d.network(s, since)),
-      click: (p) => this.act(p, "click", (d, s, r) => d.click(s, requireTarget(r))),
-      type: (p) => this.act(p, "type", (d, s, r) => d.type(s, requireTarget(r), requireString(r, "value"))),
-      select: (p) => this.act(p, "select", (d, s, r) => d.select(s, requireTarget(r), requireString(r, "value"))),
-      ...this.pageActions(),
+      keepalive: (p) => keepAliveCommand(this.deps.resolve, this.deps.registry, this.deps.keepAlive, p),
+      ...this.actionHandlers(),
     };
   }
 
-  private pageActions(): Pick<Record<PageMethod, Handler>, "press" | "upload" | "keepalive"> {
+  private actionHandlers(): Record<ActionMethod, Handler> {
     return {
-      press: (p) => this.press(p),
-      upload: (p) => this.upload(p),
-      keepalive: (p) => keepAliveCommand(this.deps.resolve, this.deps.registry, this.deps.keepAlive, p),
+      click: (p) => this.onTarget(p, "click", (target) => (d, s) => d.click(s, target)),
+      type: (p) => this.onTarget(p, "type", (target) => (d, s) => d.type(s, target, requireString(p, "value"))),
+      select: (p) => this.onTarget(p, "select", (target) => (d, s) => d.select(s, target, requireString(p, "value"))),
+      upload: (p) => this.onTarget(p, "upload", (target) => (d, s) => d.upload(s, target, assertSafeUploadPath(requireString(p, "file"), this.deps.env))),
+      press: (p) => this.act(p, "press", (d, s) => d.press(s, requireKey(p))),
     };
   }
 
@@ -93,15 +92,19 @@ export class PageCommands {
     const resolved = this.deps.resolve(params);
     const base = isRelativeUrl(url) ? await currentUrl(resolved) : undefined;
     const target = resolveGotoUrl(url, base);
-    const res = await this.navigate(params, (d, s) => d.navigate(s, target), resolved, { action: "navigate", url: target });
+    const res = await this.navigate(resolved, "goto", () => resolved.driver.navigate(resolved.session, target));
     this.deps.keepAlive.recordIntentionalUrl(resolved.ctx.id, typeof res.url === "string" ? res.url : target);
     return res;
   }
 
-  private async navigate(params: Params, op: DriverOp<void>, pre?: Resolved, risk?: ActionRiskRequest, method = "goto"): Promise<OkResponse> {
-    const { ctx, driver, session } = pre ?? this.deps.resolve(params);
-    await guardAction({ params, resolved: { ctx, driver, session }, method, request: risk ?? { action: "navigate" }, confirmations: this.deps.confirmations, ...(this.deps.audit === undefined ? {} : { audit: this.deps.audit }) });
-    await op(driver, session, params);
+  private history(params: Params, method: HistoryMethod): Promise<OkResponse> {
+    const resolved = this.deps.resolve(params);
+    return this.navigate(resolved, method, () => resolved.driver[method](resolved.session));
+  }
+
+  private async navigate(resolved: Resolved, method: string, go: () => Promise<void>): Promise<OkResponse> {
+    const { ctx, driver, session } = resolved;
+    await recordRefusal(this.deps.audit, resolved, method, go);
     const loc = await driver.location(session);
     this.deps.registry.updateLocation(ctx.id, loc);
     this.deps.keepAlive.observeUrl(ctx.id, loc.url);
@@ -146,41 +149,23 @@ export class PageCommands {
     };
   }
 
-  private async press(params: Params): Promise<OkResponse> {
-    const key = requireString(params, "key");
-    const resolved = this.deps.resolve(params);
-    await assertSessionAlive(resolved, this.deps.registry, this.deps.keepAlive);
-    await guardAction({ params, resolved, method: "press", request: { action: "press", key }, confirmations: this.deps.confirmations, ...(this.deps.audit === undefined ? {} : { audit: this.deps.audit }) });
-    const result = await resolved.driver.press(resolved.session, key);
-    await refreshLocation(this.deps.registry, resolved.ctx.id, resolved.driver, resolved.session, this.deps.keepAlive);
-    assertActionEffect(result);
-    return { ok: true, context: resolved.ctx.id, matched: result.matched, ...(result.effect === undefined ? {} : { effect: result.effect }) };
+  private onTarget(params: Params, method: ActionMethod, op: (target: Target) => ActionOp): Promise<OkResponse> {
+    const target = requireTarget(params);
+    return this.act(params, method, op(target), target);
   }
 
-  private async upload(params: Params): Promise<OkResponse> {
-    const file = assertSafeUploadPath(requireString(params, "file"), this.deps.env);
+  private async act(params: Params, method: ActionMethod, op: ActionOp, target?: Target): Promise<OkResponse> {
+    const { registry, keepAlive, audit } = this.deps;
     const resolved = this.deps.resolve(params);
-    await assertSessionAlive(resolved, this.deps.registry, this.deps.keepAlive);
-    const target = requireTarget(params);
-    await guardAction({ params, resolved, method: "upload", request: { action: "upload", target, label: describeTarget(target) }, confirmations: this.deps.confirmations, ...(this.deps.audit === undefined ? {} : { audit: this.deps.audit }) });
-    const result = await resolved.driver.upload(resolved.session, target, file);
-    await refreshLocation(this.deps.registry, resolved.ctx.id, resolved.driver, resolved.session, this.deps.keepAlive);
+    await assertSessionAlive(resolved, registry, keepAlive);
+    const result = redactValue(await recordRefusal(audit, resolved, method, () => op(resolved.driver, resolved.session), target));
+    await refreshLocation(registry, resolved.ctx.id, resolved.driver, resolved.session, keepAlive);
+    recordAction(audit, resolved, method, result, target);
     assertActionEffect(result);
-    return { ok: true, context: resolved.ctx.id, matched: result.matched, ...(result.effect === undefined ? {} : { effect: result.effect }) };
-  }
-
-  private async act(params: Params, method: "click" | "type" | "select", op: DriverOp<ActionResult>): Promise<OkResponse> {
-    const resolved = this.deps.resolve(params);
-    await assertSessionAlive(resolved, this.deps.registry, this.deps.keepAlive);
-    const target = requireTarget(params);
-    await guardAction({ params, resolved, method, request: { action: method, target, label: describeTarget(target) }, confirmations: this.deps.confirmations, ...(this.deps.audit === undefined ? {} : { audit: this.deps.audit }) });
-    const result = await op(resolved.driver, resolved.session, params);
-    await refreshLocation(this.deps.registry, resolved.ctx.id, resolved.driver, resolved.session, this.deps.keepAlive);
-    recordAction(this.deps.audit, resolved, method, result, target);
-    assertActionEffect(result);
-    return { ok: true, context: resolved.ctx.id, matched: result.matched, ...(result.effect === undefined ? {} : { effect: result.effect }) };
+    return { ok: true, context: resolved.ctx.id, ...result };
   }
 }
+
 function inspectResponse(context: string, state: Awaited<ReturnType<BrowserDriver["inspect"]>>, aria: string): OkResponse {
   return {
     ok: true,

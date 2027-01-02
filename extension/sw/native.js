@@ -12,6 +12,8 @@ import { hasHostAccess } from "./permissions.js";
 import { normalizeDaemonReply, responseTypeFor } from "./requests.js";
 
 const HOST_NAME = "com.gainratio.atc";
+/** What this extension speaks, as EXTENSION_PROTOCOL_VERSION in src/contracts/extension.ts. 3: risky actions ask the person. */
+const PROTOCOL = 3;
 const NATIVE_REPLY_TYPES = new Set(["bindings", "pinned", "shared", "unshared", "activated", "keepalive"]);
 const REQUEST_TIMEOUT_MS = Object.freeze({
   bindings: 10_000,
@@ -26,6 +28,8 @@ let port = null;
 let onMessage = () => undefined;
 let nextRequestId = 1;
 const pending = new Map();
+/** What has arrived of a message that is too big for one (src/transport/parts.ts). */
+let joined = "";
 
 export function setMessageHandler(handler) {
   onMessage = handler;
@@ -38,9 +42,9 @@ export function isConnected() {
 export async function connect() {
   if (port !== null) return;
   port = chrome.runtime.connectNative(HOST_NAME);
-  port.onMessage.addListener((message) => {
-    if (receiveReply(message)) return;
-    void onMessage(message);
+  port.onMessage.addListener((part) => {
+    const message = whole(part);
+    if (message !== undefined && !receiveReply(message)) void onMessage(message);
   });
   port.onDisconnect.addListener(() => {
     const error = chrome.runtime.lastError ? chrome.runtime.lastError.message : "";
@@ -50,7 +54,20 @@ export async function connect() {
     void onMessage({ type: "daemon", connected: false });
   });
   await chrome.storage.session.set({ atcHost: "connected" });
-  send({ type: "hello", browser: browserName(), instance: await instanceId(), protocol: 2, version: typeof chrome.runtime.getManifest === "function" ? chrome.runtime.getManifest().version : "unknown" });
+  send({ type: "hello", browser: browserName(), instance: await instanceId(), protocol: PROTOCOL, version: typeof chrome.runtime.getManifest === "function" ? chrome.runtime.getManifest().version : "unknown" });
+}
+
+/** The message, or undefined while more parts of it are to come. */
+function whole(message) {
+  if (message?.type !== "part") {
+    joined = ""; // Parts come one right after the other, so the rest of these got lost.
+    return message;
+  }
+  joined += message.text;
+  if (!message.last) return undefined;
+  const text = joined;
+  joined = "";
+  return JSON.parse(text);
 }
 
 export function send(message) {
