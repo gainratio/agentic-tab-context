@@ -93,7 +93,7 @@ async function toggleTabKeepAlive() {
   const reply = await request({ type: "atc:tab-keepalive", tabId: tab.id, enabled });
   keepAliveToggle.disabled = false;
   if (!reply.ok) { keepAliveToggle.checked = !enabled; return showText(`Could not update keep-alive: ${reply.message || "try again"}`); }
-  showText(enabled ? "Keep-alive on — this tab will stay awake and signed in." : "Keep-alive off for this tab.");
+  showText(enabled ? "Keep-alive on. The website is asked for this page again once a minute." : "Keep-alive off for this tab.");
 }
 
 function showText(text) {

@@ -73,6 +73,16 @@ describe("a tab on a sensitive site", () => {
   });
 });
 
+describe("a tab that nobody shared", () => {
+  it("shows atc its title and address, as the side panel says, and nothing more", async () => {
+    const page = await open(`${fixtures.baseUrl}/shop.html?unshared`);
+    const listed = (await world.atc("tabs", "unshared")).json.tabs as Json[];
+    expect(listed).toMatchObject([{ url: page.url(), title: await page.title() }]);
+    expect((await world.atc("bind", "--tab", String(listed[0]!.tabId))).json).toMatchObject({ ok: false, error: "TAB_NOT_SHARED" });
+    await page.close();
+  });
+});
+
 describe("a shared tab", () => {
   it.each([
     ["the extension's own page", `chrome-extension://${EXTENSION_ID}/popup/popup.html`],

@@ -129,7 +129,7 @@ it("opens the shared-tabs side panel for the current window", async () => {
 
 it("toggles per-tab keep-alive directly from the popup switch", async () => {
   const page = await popup();
-  const toggle = page.getByRole("switch", { name: /Keep this tab signed in/i });
+  const toggle = page.getByRole("switch", { name: /Keep this tab signed in.*Asks the website for this page again once a minute/i });
   expect(await toggle.isChecked()).toBe(false);
   await toggle.click();
   await page.waitForFunction(() => !document.getElementById("feedback")!.hidden);
