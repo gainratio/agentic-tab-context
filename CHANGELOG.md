@@ -5,11 +5,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-This section is prepared as `0.5.2`; it has not been tagged, published to npm, or submitted to the Chrome Web Store. The live store and npm version is `0.5.1`.
+This section is prepared as `0.6.0`; it has not been tagged, published to npm, or submitted to the Chrome Web Store. The live store and npm version is `0.5.1`.
+
+### Removed
+
+These stop working when you update:
+
+- **Reading and clicking on a Mac without the browser extension.** `atc` now only lists those tabs and says how to add the extension. Without it you have no way to share a tab first, so your assistant could open any of them.
+- **`ATC_ALLOW_AGENT_BIND`.** It let an assistant share a tab for itself. Only a person can do that now, in the popup or the side panel.
+- **`atc confirm` and `atc deny`.** They were only in builds from source. The assistant could answer its own question with them.
+- **Saved logins in a hidden window.** `atc open --headless` now starts empty. Add `--profile <name>` to use saved logins.
+- **`atc bind "text"` when the text fits several tabs.** It used to take the one in front. Now it lists them and does nothing.
+
+### Security
+
+- **A person decides about risky clicks.** Before a delete, a payment, a submitted form, an upload, typing into a password or card field, or leaving unsaved input, a box in your browser names the button and the website. Only a real click there counts, and no answer within a minute means no. It goes by what the page's code says and by words in 23 languages. It is a safety net, not a guarantee.
+- **The extension keeps the list of shared tabs itself** and checks every request against it. It used to do whatever `atc` sent.
+- **The popup asks again before it shares a sensitive site**, such as a bank or your email, as the side panel already did. A shared tab locks again when it goes to one.
+- **Passwords and one-time codes stay hidden while "Show password" is on**, if the page calls the field a password or a code. In screenshots they stay covered even with `--no-redact`.
+- **A newer `atc` replaces an older one that is still running.** A security fix used to have no effect until you stopped the old one yourself. `atc shutdown` now stays shut until the next command.
 
 ### Added
-- Destructive-action confirmation: clicks on destructive controls, form submits, uploads, password/one-time-code/payment typing, and navigation away from unsaved form data now return `CONFIRMATION_REQUIRED` with a single-use id. `atc confirm <id>` executes exactly that pending request once; `atc deny <id>` cancels; pending ids expire after two minutes (`ATC_CONFIRM_TTL_MS`).
-- `atc audit [limit]` and a sanitized append-only `audit.log` for shared-tab, binding, confirmation, and action events.
+
+- Every click, typed text, choice and upload says which control was used: its role, its name, and the row it is in.
+- `atc audit [limit]` and a sanitized append-only `audit.log` for shared-tab, binding, and action events.
 - Workspace ids (`ATC_WORKSPACE`) on contexts/bindings, workspace-scoped targeting and listings, and structured `inspect.frames` / `inspect.unsupported` metadata for same-origin frames and unsupported content.
 - `ACTION_NO_EFFECT`: an action that changes no URL, title, or DOM/control value is no longer reported as success; effects now distinguish `dom_changed` from `no_visible_change`.
 - `atc screenshot --allow-outside` for explicit `--out` paths outside the managed screenshots folder.
@@ -20,16 +39,23 @@ This section is prepared as `0.5.2`; it has not been tagged, published to npm, o
 - Added `ATC_INSPECT_MAX_CHARS` (default 100,000) and the typed `SNAPSHOT_TOO_LARGE` error for oversized inspect snapshots.
 
 ### Changed
+
+- An older half keeps working as far as it is safe. With the 0.5.1 extension, `atc` 0.6.0 only reads and asks for the extension's update. With `atc` 0.5.1, the new extension refuses what it would have to ask about.
 - `atc screenshot` now masks password, one-time-code, and card controls **plus canvas, video, and cross-origin iframe regions** by default for extension and managed viewport captures; `--no-redact` explicitly opts out. `--out` inside the managed screenshots folder follows the 24h retention policy; paths outside it need `--allow-outside` and are never auto-pruned. The CLI and bundled skill docs were updated.
 - Extension host access moved from install-time `host_permissions` to `optional_host_permissions`: the share click now requests only the selected origins, and access is revoked on unshare or when shared tabs close. Chrome's `captureVisibleTab` cannot work from per-origin grants, so screenshots require an explicit **Allow screenshots** side-panel click that requests `<all_urls>` only while tabs stay shared; the toolbar popup requests only its active tab's origin. `tabs` and `scripting` remain.
-- Unqualified page commands now fail with `AMBIGUOUS_TARGET` when more than one context is in scope; `atc bind` no longer retargets without `--use`, and `open extension`/macOS no longer fall back to the first tab.
+- Unqualified page commands now fail with `AMBIGUOUS_TARGET` when more than one context is in scope; `atc bind` no longer retargets without `--use`, and `open extension` no longer falls back to the first tab.
 - Console and network responses now carry `provenance: "untrusted-page"` and every page-world entry is type-, length-, and URL-scheme-validated before it reaches the daemon; page-world capture remains documented as forgeable and is not security evidence.
 - Tab lifecycle reconciliation now handles `onReplaced` by forgetting the removed tab and `onAttached`/`onDetached`/`onMoved` by refreshing identity and active state; a moved tab keeps its context.
 - Release status is now truthful: Chrome Web Store `0.5.1` is live (2026-11-20), npm `0.5.1` was published after tag `v0.5.1`, and tag `v0.5.1` lacks #40 and #43.
 - README source map now includes `src/transport`; the unsupported Cursor claim was removed; `.env.example` uses `auth-token` and `extension.sock` and documents that `atc` does not auto-load `.env` files.
-- Updated `SECURITY.md` supported versions to `0.5.x` and corrected `.claude-plugin/plugin.json` to the current version.
+- Updated the supported versions in `SECURITY.md` and corrected `.claude-plugin/plugin.json` to the current version.
 
 ### Fixed
+
+- **`--within` works.** `atc click --role button --name Delete --within "Red shirt"` deleted the Blue shirt, because the background program dropped the row on the way to the page. Now it clicks only in the row, card or titled section that shows the text, and does nothing if there is none or more than one.
+- **Nothing you send is dropped without a word.** A parameter that some part of the tool doesn't know is refused. `--each` with `--context` used to act in every tab and is refused now. `atc bind <text> --query <text>` used to ignore one of the two and is refused as well. `atc list`, `use` and `current` now follow `ATC_WORKSPACE`.
+- **You can upload files of up to 8 MiB to a shared tab.** From about 750 KB on, an upload used to end all sharing. A message that is too big now fails alone.
+- The side panel said that only shared tabs are visible. It now says that your assistant can see the title and address of every open tab.
 - Popup "Let my assistant use this tab" now routes its pin request through the auto-connecting daemon client with a bounded timeout (#43).
 - Refreshed `playwright-core` and `@types/node` within their declared ranges.
 

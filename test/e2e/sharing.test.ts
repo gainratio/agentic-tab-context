@@ -5,7 +5,7 @@
 import type { Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EXTENSION_ACTIONS } from "../../src/contracts/extension.js";
-import type { Json } from "../helpers/cli.js";
+import { type Json, eventually } from "../helpers/cli.js";
 import { EXTENSION_ID, type World, openWorld } from "../helpers/extension-world.js";
 import { type FixtureServer, startFixtureServer } from "../helpers/fixture-server.js";
 import { Impostor } from "../helpers/impostor.js";
@@ -40,6 +40,7 @@ describe("a tab on a sensitive site", () => {
     await popup.click("Let my assistant use this tab");
     const box = await popup.waitFor("Share this sensitive tab?");
     for (const part of ["mybank.localhost", "Banking"]) expect(box).toContain(part);
+    expect(await eventually(() => popup.outOfSight(), (parts) => parts.length === 0)).toEqual([]);
     expect(await bindings()).toEqual([]);
 
     await popup.click("Keep locked");

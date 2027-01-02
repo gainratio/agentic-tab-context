@@ -5,6 +5,7 @@
 import type { Page } from "playwright-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type FixtureServer, startFixtureServer } from "../helpers/fixture-server.js";
+import { eventually } from "../helpers/cli.js";
 import { type World, openWorld } from "../helpers/extension-world.js";
 
 let world: World;
@@ -30,6 +31,15 @@ beforeEach(async () => {
 });
 
 describe("a click that can't be undone", () => {
+  it("shows the person the whole question at once", async () => {
+    const running = click("Delete", "--nth", "0");
+    const box = await world.person.asked();
+    const hidden = await eventually(() => box.outOfSight(), (parts) => parts.length === 0);
+    await box.click("Don't allow");
+    await running;
+    expect(hidden).toEqual([]);
+  });
+
   it("waits for the person, and happens once they allow it", async () => {
     const running = click("Delete", "--nth", "0");
     const box = await world.person.asked();

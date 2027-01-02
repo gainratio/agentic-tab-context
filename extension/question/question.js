@@ -10,9 +10,12 @@ globalThis.ATCQuestion = {
   shown: null,
   allowTimer: undefined,
 
-  /** `onAnswered` runs when the person has answered and nothing else waits. */
-  start(onAnswered = () => undefined) {
-    this.onAnswered = onAnswered;
+  /**
+   * `alone` is for the popup: the box takes the place of the page there, and the popup gets as tall
+   * as the box. `onAnswered` runs when the person has answered and nothing else waits.
+   */
+  start({ alone = false, onAnswered = () => undefined } = {}) {
+    Object.assign(this, { alone, onAnswered });
     chrome.runtime.onMessage?.addListener((message) => {
       if (message?.type === "atc:question-changed") void this.refresh();
     });
@@ -54,7 +57,8 @@ globalThis.ATCQuestion = {
   reveal(allow) {
     document.body.append(this.box);
     document.body.classList.add("asking");
-    this.box.showModal();
+    if (this.alone) this.box.show(); // A modal box is no part of the page, and the popup would be 25 pixels tall.
+    else this.box.showModal();
     this.box.focus();
     this.allowTimer = setTimeout(() => { allow.disabled = false; }, this.ALLOW_AFTER_MS);
   },

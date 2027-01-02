@@ -57,6 +57,18 @@ it("explains toolbar usage when opened as a file without extension APIs", async 
   expect(Math.abs(card!.x + card!.width / 2 - 550)).toBeLessThan(2);
 });
 
+it("shows that nothing can be shared while atc is shut down", async () => {
+  const page = await popup();
+  const button = page.locator("#bind-btn");
+  const opacity = async (): Promise<number> => Number(await button.evaluate((el) => getComputedStyle(el).opacity));
+  expect(await opacity()).toBe(1);
+
+  await page.evaluate("applyStatus({ atcDaemon: false, atcHost: 'connected' })");
+  expect(await page.locator("#status-text").innerText()).toContain("any atc command starts it again");
+  expect(await button.isDisabled()).toBe(true);
+  expect(await opacity()).toBeLessThan(1);
+});
+
 it("announces status and binding feedback, and works from the keyboard", async () => {
   const page = await popup();
   expect(await page.locator("#status-text").getAttribute("role")).toBe("status");

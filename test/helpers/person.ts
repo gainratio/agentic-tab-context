@@ -39,7 +39,8 @@ export class Surface {
   private async send(method: string, params: Record<string, unknown> = {}): Promise<Reply> {
     const id = ++this.nextId;
     const reply = new Promise<Reply>((resolve) => this.waiting.set(id, resolve));
-    await this.cdp.send("Target.sendMessageToTarget", { sessionId: this.sessionId, message: JSON.stringify({ id, method, params }) });
+    await this.cdp.send("Target.sendMessageToTarget", { sessionId: this.sessionId, message: JSON.stringify({ id, method, params }) })
+      .catch(() => this.waiting.get(id)?.({})); // It has closed already.
     return reply;
   }
 
@@ -57,6 +58,14 @@ export class Surface {
     const shown = await eventually(() => this.text(), (value) => value.includes(text));
     if (!shown.includes(text)) throw new Error(`never showed "${text}", only: ${shown}`);
     return shown;
+  }
+
+  /** Parts of the open box that the person can't see without scrolling. */
+  async outOfSight(): Promise<string[]> {
+    return this.evaluate<string[]>(`[...document.querySelector(".question").children].filter((part) => {
+      const { top, right, bottom, left } = part.getBoundingClientRect();
+      return top < 0 || left < 0 || bottom > innerHeight || right > innerWidth;
+    }).map((part) => part.innerText)`);
   }
 
   /** A real mouse click on the button with this text. */
@@ -130,10 +139,14 @@ export class Person {
     await eventually(() => this.target("popup/popup.html"), (left) => left === undefined);
   }
 
-  /** The box that asks the person, in the popup that the extension opened by itself. */
+  /** The box that asks the person, in the popup that the extension opened by itself. The popup of an answered question may still be closing. */
   async asked(): Promise<Surface> {
-    const popup = await this.waitForSurface("popup/popup.html");
-    await popup.waitFor("Allow once");
+    const asking = async (): Promise<Surface | null> => {
+      const popup = await this.surface("popup/popup.html");
+      return (await popup?.text())?.includes("Allow once") ? popup : null;
+    };
+    const popup = await eventually(asking, (found) => found !== null);
+    if (popup === null) throw new Error("the extension never asked");
     return popup;
   }
 }
