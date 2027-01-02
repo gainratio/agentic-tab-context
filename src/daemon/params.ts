@@ -97,6 +97,12 @@ export function openOptions(params: Params, env: NodeJS.ProcessEnv): OpenOptions
   return { headless, ...(profile !== undefined && { profile }) };
 }
 
+/** An atc that replaces an older background program says which one it means. */
+export function assertMeansThisProcess(params: Params): void {
+  const pid = optionalNonNegativeInteger(params, "pid") ?? process.pid;
+  if (pid !== process.pid) throw invalid(`this is background program ${process.pid} and not ${pid}, so nothing was stopped`);
+}
+
 /** The target just as it was sent, once every field in it is known and makes sense. */
 export function requireTarget(params: Params): Target {
   const target = params.target;

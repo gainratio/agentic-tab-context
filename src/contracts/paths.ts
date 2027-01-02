@@ -19,5 +19,6 @@ export function resolvePaths(env: NodeJS.ProcessEnv = process.env): Paths {
     daemonLog: join(home, "daemon.log"),
     auditLog: join(home, "audit.log"),
     nativeHost: join(home, "native-host"),
+    stopped: join(home, "stopped"),
   };
 }

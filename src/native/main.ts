@@ -6,7 +6,7 @@
 import { createConnection } from "node:net";
 import { readToken } from "../contracts/auth.js";
 import { resolvePaths } from "../contracts/paths.js";
-import { spawnDaemon } from "../daemon/spawn.js";
+import { autoStartDaemon } from "../daemon/spawn.js";
 import { NativeRelay } from "./relay.js";
 
 const paths = resolvePaths();
@@ -15,7 +15,7 @@ const relay = new NativeRelay({
   connectToDaemon: () => createConnection(paths.extensionSocket),
   schedule: (task, ms) => setTimeout(task, ms),
   readAuthToken: () => readToken(paths),
-  ensureDaemon: () => spawnDaemon(paths),
+  ensureDaemon: () => autoStartDaemon(paths),
 });
 
 process.stdin.on("data", (chunk: Buffer) => relay.fromBrowser(chunk));

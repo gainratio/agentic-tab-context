@@ -39,7 +39,7 @@ export const PARAM_FIELDS: { readonly [M in Method]: FieldsOf<ParamsOf<M>> } = {
   audit: { limit: true },
   doctor: {},
   ping: {},
-  shutdown: {},
+  shutdown: { pid: true },
 };
 
 const ANY_TARGET = { kind: true, nth: true, within: true } as const;

@@ -6,6 +6,7 @@ import { AtcError } from "../../src/contracts/errors.js";
 import { resolvePaths } from "../../src/contracts/paths.js";
 import type { Paths, Request, Response } from "../../src/contracts/protocol.js";
 import type { BrowserName } from "../../src/contracts/types.js";
+import { PACKAGE_VERSION } from "../../src/contracts/version.js";
 import { ContextRegistry } from "../../src/daemon/registry.js";
 import { fileTimestamp } from "../../src/daemon/responses.js";
 import { DaemonService } from "../../src/daemon/service.js";
@@ -518,8 +519,15 @@ describe("protocol-level", () => {
     expect(await call({ method: "toString", params: {} })).toMatchObject({ error: "INVALID_ARGUMENT" });
   });
 
-  it("ping returns the pid", async () => {
-    expect(await call({ method: "ping", params: {} })).toEqual({ ok: true, pid: process.pid, protocol: 2 });
+  it("ping says which background program answers", async () => {
+    expect(await call({ method: "ping", params: {} })).toEqual({ ok: true, pid: process.pid, protocol: 2, version: PACKAGE_VERSION });
+  });
+
+  it("a shutdown that is meant for another background program stops nothing", async () => {
+    await openOk();
+    service.onShutdown(() => { throw new Error("must not stop"); });
+    expect(await call({ method: "shutdown", params: { pid: process.pid + 1 } })).toMatchObject({ ok: false, error: "INVALID_ARGUMENT" });
+    expect(registry.openSessions()).toHaveLength(1);
   });
 
   it("shutdown closes every open session, then fires onShutdown after responding", async () => {
@@ -529,7 +537,7 @@ describe("protocol-level", () => {
     service.onShutdown(() => {
       fired += 1;
     });
-    const res = await call({ method: "shutdown", params: {} });
+    const res = await call({ method: "shutdown", params: { pid: process.pid } });
     expect(res).toEqual({ ok: true });
     expect(fired).toBe(0);
     await new Promise((resolve) => setImmediate(resolve));

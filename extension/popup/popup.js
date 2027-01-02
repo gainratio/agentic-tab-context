@@ -11,7 +11,7 @@ const feedback = document.getElementById("feedback");
 function describeStatus(status) {
   if (status.atcDaemon) return { ready: true, text: "Connected to atc" };
   if (String(status.atcHost || "").startsWith("missing")) return { ready: false, text: "Run `atc setup` in a terminal, then reopen this popup" };
-  return { ready: false, text: "Starting atc…" };
+  return { ready: false, text: "atc isn't running yet. If you shut it down, any atc command starts it again." };
 }
 
 function applyStatus(status) {

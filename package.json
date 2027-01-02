@@ -1,6 +1,6 @@
 {
   "name": "agentic-tab-context",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "A tool that lets your coding assistant use the browser tab you already have open, still logged in as you. For Claude Code and Codex.",
   "keywords": [
     "ai-agents",

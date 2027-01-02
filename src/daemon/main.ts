@@ -16,6 +16,7 @@ import { ContextRegistry } from "./registry.js";
 import { pruneScreenshots } from "./screenshot-retention.js";
 import { startServer } from "./server.js";
 import { DaemonService } from "./service.js";
+import { isStopped } from "./stopped.js";
 
 type LogFn = (event: string, fields?: Record<string, unknown>) => void;
 
@@ -130,6 +131,8 @@ async function serve(paths: Paths, service: DaemonService, bridge: ExtensionBrid
   service.onShutdown(() => void stop("shutdown"));
   handleSignals(stop, log);
   log("started", { socket: paths.socket, extensionSocket: paths.extensionSocket });
+  // `atc shutdown` ran while this one was starting, or a browser that still has an older atc started it.
+  if (isStopped(paths)) await stop("atc shutdown");
 }
 
 async function pruneOldScreenshots(paths: Paths): Promise<void> {

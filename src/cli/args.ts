@@ -61,7 +61,7 @@ export const USAGE: readonly string[] = [
   "atc setup   install the agentic-tab-context skill for Claude Code, Codex, and Antigravity",
   "atc doctor | status   check browser executables, live tabs, extension bridge, and daemon status",
   "atc version | --version   print CLI and daemon protocol version",
-  "atc shutdown   stop the background daemon",
+  "atc shutdown   stop the background daemon; it stays stopped until the next atc command",
   "atc help",
   "target: exactly one of --role R [--name N] | --label L | --text T | --placeholder P | --testid ID | --selector CSS, plus optional --within TEXT (only in the row, card or titled section that shows this text) and --nth N (0-based)",
   "matching is exact and visible-only, except that in a shared tab --name also finds the only control whose name contains it, if it has six letters or more; ambiguity fails with AMBIGUOUS_TARGET, absence with TARGET_NOT_FOUND",

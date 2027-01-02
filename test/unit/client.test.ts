@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sendRequest, type SpawnFn } from "../../src/cli/client.js";
 import { AtcError } from "../../src/contracts/errors.js";
 import { resolvePaths } from "../../src/contracts/paths.js";
-import type { Paths, RequestEnvelope, Response } from "../../src/contracts/protocol.js";
+import type { Paths, Request, RequestEnvelope, Response } from "../../src/contracts/protocol.js";
+import { PACKAGE_VERSION } from "../../src/contracts/version.js";
+import { autoStartDaemon } from "../../src/daemon/spawn.js";
 
 type Handler = (envelope: RequestEnvelope, socket: Socket) => void;
 
@@ -20,13 +22,13 @@ function reply(socket: Socket, id: number, response: Response): void {
   socket.write(`${JSON.stringify({ id, response })}\n`);
 }
 
-/** Default fake daemon: answers ping with a pid and echoes everything else. */
-const echo: Handler = (envelope, socket) => {
-  if (envelope.request.method === "ping") reply(socket, envelope.id, { ok: true, pid: 4242 });
-  else reply(socket, envelope.id, { ok: true, echo: envelope.request });
-};
+/** Default fake daemon: echoes the request. */
+const echo: Handler = (envelope, socket) => reply(socket, envelope.id, { ok: true, echo: envelope.request });
 
-async function startServer(handler: Handler = echo): Promise<Server> {
+/** Every fake daemon says first who it is: by default the same version as this `atc`. */
+async function startServer(onRequest: Handler = echo, identity: object = { pid: 4242, version: PACKAGE_VERSION }): Promise<Server> {
+  const handler: Handler = (envelope, socket) =>
+    envelope.request.method === "ping" ? reply(socket, envelope.id, { ok: true, ...identity }) : onRequest(envelope, socket);
   await mkdir(paths.home, { recursive: true, mode: 0o700 });
   const server = createServer((socket) => {
     let buffer = "";
@@ -115,10 +117,82 @@ describe("sendRequest against a running daemon", () => {
     await startServer((_envelope, socket) => socket.write("not json\n"));
     expect((await rejection(sendRequest({ method: "list", params: {} }, paths))).code).toBe("INTERNAL");
   });
+});
 
-  it("forwards shutdown to a running daemon", async () => {
-    await startServer((envelope, socket) => reply(socket, envelope.id, { ok: true, running: true }));
-    expect(await sendRequest({ method: "shutdown", params: {} }, paths)).toStrictEqual({ ok: true, running: true });
+/** A fake daemon that can be told to stop, and what it was asked to do. */
+async function stoppable(identity: object): Promise<Request[]> {
+  const asked: Request[] = [];
+  const server = await startServer(({ id, request }, socket) => {
+    asked.push(request);
+    reply(socket, id, { ok: true });
+    if (request.method === "shutdown") server.close();
+  }, identity);
+  return asked;
+}
+
+describe("a background program from another version", () => {
+  const list = { method: "list", params: {} } as const;
+  const spawn: SpawnFn = () => {
+    setTimeout(() => void startServer(), 10);
+    return { unref: () => undefined };
+  };
+
+  it.each([
+    ["an older one", { pid: 7, version: "0.5.9" }],
+    ["one from before they said which version they are", { pid: 7, protocol: 2 }],
+  ])("%s is replaced before the command runs", async (_what, identity) => {
+    const asked = await stoppable(identity);
+    const heard: string[] = [];
+    const response = await sendRequest(list, paths, { spawn, onNotice: (text) => heard.push(text) });
+    expect(response).toStrictEqual({ ok: true, echo: list });
+    expect(asked).toEqual([{ method: "shutdown", params: { pid: 7 } }]);
+    expect(heard.join()).toMatch(/share your tabs again/i);
+  });
+
+  it("a newer one is used as it is", async () => {
+    const asked = await stoppable({ pid: 7, version: "99.0.0" });
+    await sendRequest(list, paths, { spawn: () => { throw new Error("must not spawn"); } });
+    expect(asked).toEqual([list]);
+  });
+
+  it("an older one that doesn't stop is named, and the command doesn't run there", async () => {
+    const asked: string[] = [];
+    await startServer(({ id, request }, socket) => { asked.push(request.method); reply(socket, id, { ok: true }); }, { pid: 7, version: "0.5.9" });
+    const error = await rejection(sendRequest(list, paths, { startTimeoutMs: 300, pollIntervalMs: 50 }));
+    expect(error).toMatchObject({ code: "DAEMON_VERSION_MISMATCH", message: expect.stringMatching(/0\.5\.9.*kill 7/) });
+    expect(new Set(asked)).toEqual(new Set(["shutdown"]));
+  });
+});
+
+describe("atc shutdown", () => {
+  const shutdown = { method: "shutdown", params: {} } as const;
+  let started: number;
+  const spawn: SpawnFn = () => ({ unref: () => void (started += 1) });
+  beforeEach(() => { started = 0; });
+
+  it("returns when nothing is listening any more", async () => {
+    const asked = await stoppable({ pid: 7, version: PACKAGE_VERSION });
+    expect(await sendRequest(shutdown, paths)).toStrictEqual({ ok: true, running: false });
+    expect(asked).toEqual([shutdown]);
+    expect(existsSync(paths.socket)).toBe(false);
+  });
+
+  it("keeps the browser from starting it again, until the next command", async () => {
+    await autoStartDaemon(paths, { spawn });
+    expect(started).toBe(1);
+    await sendRequest(shutdown, paths);
+    await autoStartDaemon(paths, { spawn });
+    expect(started).toBe(1);
+
+    await startServer();
+    await sendRequest({ method: "list", params: {} }, paths);
+    await autoStartDaemon(paths, { spawn });
+    expect(started).toBe(2);
+  });
+
+  it("says so when the background program refuses to stop", async () => {
+    await startServer((envelope, socket) => reply(socket, envelope.id, { ok: false, error: "UNAUTHORIZED", message: "restart atc" }));
+    expect(await sendRequest(shutdown, paths)).toStrictEqual({ ok: false, error: "UNAUTHORIZED", message: "restart atc" });
   });
 });
 

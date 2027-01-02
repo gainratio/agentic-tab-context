@@ -7,7 +7,7 @@ import { TEMPORARY_PROFILE } from "../contracts/patterns.js";
 import { AuditTrail } from "./audit.js";
 import type { Method, OkResponse, Paths, Request, Response } from "../contracts/protocol.js";
 import type { BrowserDriver, BrowserName, BrowserSession, DriverFactory, LiveTab } from "../contracts/types.js";
-import { DAEMON_PROTOCOL_VERSION } from "../contracts/version.js";
+import { DAEMON_PROTOCOL_VERSION, PACKAGE_VERSION } from "../contracts/version.js";
 import type { ExtensionBridge } from "../drivers/extension/bridge.js";
 import { TabBinder } from "./binding.js";
 import { bindingList, resolveContext, routeRequest, soleOpenContextId, type RoutedRequest } from "./context-resolve.js";
@@ -16,7 +16,7 @@ import { doctorReport } from "./doctor.js";
 import { eachResponse } from "./each.js";
 import { KeepAliveTracker, applyKeepAlive, syncLiveTabs } from "./keepalive.js";
 import { type Handler, PageCommands, refreshLocation } from "./page-commands.js";
-import { type Params, openOptions, optionalBoolean, optionalNonNegativeInteger, requireBrowser, requireString, workspaceOf } from "./params.js";
+import { type Params, assertMeansThisProcess, openOptions, optionalBoolean, optionalNonNegativeInteger, requireBrowser, requireString, workspaceOf } from "./params.js";
 import type { ContextRegistry } from "./registry.js";
 import { refuseUnknown } from "./request-fields.js";
 import { noCurrent, parseRequest, redact, toErrorResponse, typedValueOf } from "./responses.js";
@@ -99,8 +99,8 @@ export class DaemonService {
       current: (p) => this.currentContext(p),
       close: (p) => this.close(p),
       doctor: () => this.doctor(),
-      ping: () => Promise.resolve({ ok: true, pid: process.pid, protocol: DAEMON_PROTOCOL_VERSION }),
-      shutdown: () => this.shutdown(),
+      ping: () => Promise.resolve({ ok: true, pid: process.pid, protocol: DAEMON_PROTOCOL_VERSION, version: PACKAGE_VERSION }),
+      shutdown: (p) => this.shutdown(p),
       audit: (p) => Promise.resolve({ ok: true, entries: this.audit.read(optionalNonNegativeInteger(p, "limit")) }),
     };
   }
@@ -156,7 +156,8 @@ export class DaemonService {
     await this.closeContext(ctx.id);
     return { ok: true, context: ctx.id };
   }
-  private async shutdown(): Promise<OkResponse> {
+  private async shutdown(params: Params): Promise<OkResponse> {
+    assertMeansThisProcess(params);
     await this.closeAll();
     const listeners = this.shutdownListeners.splice(0);
     setImmediate(() => listeners.forEach((listener) => listener()));

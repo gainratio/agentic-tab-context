@@ -28,7 +28,8 @@ export type Request =
   | { method: "audit"; params: { limit?: number } }
   | { method: "doctor"; params: Record<string, never> }
   | { method: "ping"; params: Record<string, never> }
-  | { method: "shutdown"; params: Record<string, never> };
+  /** With a `pid`, only the background program with that process id stops. */
+  | { method: "shutdown"; params: { pid?: number } };
 
 export type Method = Request["method"];
 
@@ -80,4 +81,6 @@ export interface Paths {
   auditLog: string;
   /** Launcher script the browser runs for native messaging. */
   nativeHost: string;
+  /** There after `atc shutdown`, until the next command. */
+  stopped: string;
 }
