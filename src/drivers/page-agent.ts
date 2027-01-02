@@ -26,6 +26,8 @@ export type PageOp =
   | { op: "press"; key: string }
   | { op: "upload"; target: Target; label: string; files: ReadonlyArray<{ name: string; type: string; base64: string }> }
   | { op: "unsaved" }
+  | { op: "mask"; all: boolean }
+  | { op: "unmask" }
   | { op: "signature" };
 
 let cachedSource: string | undefined;

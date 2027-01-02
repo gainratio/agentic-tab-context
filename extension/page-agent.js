@@ -13,16 +13,28 @@ globalThis.__atcAgent =
         store: globalThis.__atcAgent?.store ?? { console: [], network: [], seq: 0, watching: false },
         /** Each element we asked the person about, with the id of that question. */
         asked: new WeakMap(),
+        /** Fields that held a password or a code when atc looked at them. */
+        secrets: new WeakSet(),
         cap: 500,
         entryByteCap: 4096,
         bufferByteCap: 262144,
         /** Longest name or row text repeated in an answer or a question. */
         longestName: 120,
 
-        /** What each operation takes. Anything else may be what makes a request safe, so it is refused and never ignored. */
-        TAKES: {
-          inspect: ["maxChars"], act: ["action", "target", "label", "value"], press: ["key"], upload: ["target", "label", "files"],
-          logs: ["kind", "since"], watch: [], unwatch: [], unsaved: [], signature: [], keepalive: [],
+        /** Every operation and what it takes. Anything else may be what makes a request safe, so it is refused and never ignored. */
+        OPS: {
+          inspect: { takes: ["maxChars"], run: (agent, op) => agent.inspect(op) },
+          act: { takes: ["action", "target", "label", "value"], run: (agent, op, allowed) => agent.act(op, allowed) },
+          press: { takes: ["key"], run: (agent, op, allowed) => globalThis.__atcActions.press(agent, op, allowed) },
+          upload: { takes: ["target", "label", "files"], run: (agent, op, allowed) => globalThis.__atcActions.upload(agent, op, allowed) },
+          logs: { takes: ["kind", "since"], run: (agent, op) => agent.logs(op.kind, op.since) },
+          watch: { takes: [], run: (agent) => globalThis.__atcWatch.start(agent) },
+          unwatch: { takes: [], run: (agent) => agent.unwatch() },
+          unsaved: { takes: [], run: (agent) => globalThis.__atcActions.unsaved(agent) },
+          signature: { takes: [], run: (agent) => globalThis.__atcActions.signature(agent) },
+          keepalive: { takes: [], run: () => globalThis.__atcActions.keepalive() },
+          mask: { takes: ["all"], run: (agent, op) => globalThis.__atcMask.cover(agent, op.all) },
+          unmask: { takes: [], run: () => globalThis.__atcMask.uncover() },
         },
         ACTIONS: ["click", "type", "select"],
 
@@ -32,23 +44,14 @@ globalThis.__atcAgent =
           if (unknown !== undefined) {
             return { ok: false, error: "INVALID_ARGUMENT", message: `this version of Tab Context doesn't know ${JSON.stringify(unknown)}, so nothing was done; ask the person to update the extension` };
           }
-          if (op.op === "inspect") return this.inspect(op);
-          if (op.op === "act") return this.act(op, allowed);
-          if (op.op === "press") return globalThis.__atcActions.press(this, op, allowed);
-          if (op.op === "upload") return globalThis.__atcActions.upload(this, op, allowed);
-          if (op.op === "watch") return this.watch();
-          if (op.op === "unwatch") return this.unwatch();
-          if (op.op === "logs") return this.logs(op.kind, op.since);
-          if (op.op === "unsaved") return globalThis.__atcActions.unsaved(this);
-          if (op.op === "signature") return globalThis.__atcActions.signature(this);
-          return globalThis.__atcActions.keepalive();
+          return this.OPS[op.op].run(this, op, allowed);
         },
         /** The first thing in a request that only a newer atc can have sent. */
         unknownIn({ op, ...fields }) {
-          if (!Object.hasOwn(this.TAKES, op)) return String(op);
+          if (!Object.hasOwn(this.OPS, op)) return String(op);
           const { action, target } = fields;
           if (action !== undefined && !this.ACTIONS.includes(action)) return String(action);
-          return Object.keys(fields).find((field) => !this.TAKES[op].includes(field)) ?? (target && globalThis.__atcMatch.unknownIn(target));
+          return Object.keys(fields).find((field) => !this.OPS[op].takes.includes(field)) ?? (target && globalThis.__atcMatch.unknownIn(target));
         },
         visible(el) {
           if (!el || el.nodeType !== 1 || el.closest("[hidden], [aria-hidden='true']")) return false;
@@ -80,6 +83,10 @@ globalThis.__atcAgent =
           for (const control of clone.querySelectorAll("input,select,textarea,button")) control.remove();
           return (clone.textContent || "").trim();
         },
+        labelledBy(el) {
+          const ids = (el.getAttribute("aria-labelledby") ?? "").split(/\s+/);
+          return ids.map((id) => el.getRootNode().getElementById?.(id)?.textContent);
+        },
         name(el) {
           const label = this.label(el);
           if (label) return label;
@@ -91,8 +98,8 @@ globalThis.__atcAgent =
         },
         describe(el) {
           const role = this.role(el);
+          if (this.secret(el)) return [`- textbox ${JSON.stringify(this.label(el))} [redacted]`];
           const name = JSON.stringify(this.name(el));
-          if (this.password(el)) return [`- textbox ${name} [redacted]`];
           if (role === "textbox") return [`- textbox ${name}${el.value ? `: ${JSON.stringify(el.value)}` : ""}`];
           if (role === "combobox" && el.tagName === "SELECT") {
             const options = [...el.options].map((o) => `  - option ${JSON.stringify(o.label || o.value)}${o.selected ? " [selected]" : ""}`);
@@ -170,16 +177,8 @@ globalThis.__atcAgent =
           const options = [...(el.options ?? [])];
           return options.find((o) => o.label === value) || options.find((o) => o.value === value);
         },
-        password(el) {
-          if (!el || el.tagName !== "INPUT") return false;
-          const tokens = (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
-          this.passwords ??= new WeakSet();
-          const secret = el.type === "password" || tokens.some((v) => ["current-password", "new-password", "one-time-code"].includes(v) || v.startsWith("cc-"));
-          if (secret) this.passwords.add(el);
-          return this.passwords.has(el);
-        },
-        watch() {
-          return globalThis.__atcWatch.start(this);
+        secret(el) {
+          return globalThis.__atcSecrets.has(this, el);
         },
         unwatch() {
           return globalThis.__atcWatch.stop(this);

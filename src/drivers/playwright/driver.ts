@@ -29,7 +29,7 @@ import { findTarget } from "./locate.js";
 import { claimProfile, releaseProfile } from "./locks.js";
 import { validateSinceSeq } from "./logs.js";
 import { ManagedTabs } from "./managed-tabs.js";
-import { withScreenshotRedaction } from "./screenshot-mask.js";
+import { withSecretsCovered } from "./screenshot-mask.js";
 import { type SessionState, launchContext, newSession } from "./session.js";
 
 const LOAD = { waitUntil: "load", timeout: NAVIGATION_TIMEOUT_MS } as const;
@@ -134,7 +134,7 @@ export class PlaywrightDriver implements BrowserDriver {
     const absolute = resolve(path);
     return guard(state, { action: "screenshot", code: "ACTION_FAILED", details: { path: absolute } }, async () => {
       await mkdir(dirname(absolute), { recursive: true });
-      await withScreenshotRedaction(state.page, redact, () => state.page.screenshot({ path: absolute, fullPage, type: "png" }));
+      await withSecretsCovered(state.page, redact, () => state.page.screenshot({ path: absolute, fullPage, type: "png" }));
       return { path: absolute, bytes: (await stat(absolute)).size };
     });
   }

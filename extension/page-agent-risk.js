@@ -48,7 +48,7 @@ globalThis.__atcRisk = {
     if (op.op === "leave") return __atcWords.kindOfAddress(op.to) ?? (__atcActions.unsaved(agent).fields > 0 ? "unsaved" : undefined);
     if (op.op === "upload") return "upload";
     if (op.op === "press") return this.press(agent, op.key, el);
-    if (op.action === "type") return agent.password(el) ? "secret" : undefined;
+    if (op.action === "type") return agent.secret(el) ? "secret" : undefined;
     return op.action === "select" ? this.choice(agent.option(el, op.value)) : this.click(agent, el);
   },
   choice(option) {
@@ -80,8 +80,7 @@ globalThis.__atcRisk = {
   },
   said(agent, control) {
     const inside = [...control.querySelectorAll("[alt],[aria-label],[title]")].flatMap((node) => ["alt", "aria-label", "title"].map((name) => node.getAttribute(name)));
-    const named = (control.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => control.getRootNode().getElementById(id)?.textContent);
-    const shown = [agent.name(control), agent.text(control), control.title, ...inside, ...named, control.getRootNode().host?.textContent];
+    const shown = [agent.name(control), agent.text(control), control.title, ...inside, ...agent.labelledBy(control), control.getRootNode().host?.textContent];
     const longest = control.matches(this.BUTTONS) ? Infinity : this.LONGEST_LABEL;
     return __atcWords.kindOf(shown.filter((text) => text && text.trim().split(/\s+/).length <= longest).join(" · "));
   },
@@ -97,7 +96,7 @@ globalThis.__atcRisk = {
   place(agent, control, form) {
     const fields = [...(form?.elements ?? [])];
     if (this.takesPayment(agent)) return "payment";
-    if (fields.some((field) => agent.password(field))) return "secret";
+    if (fields.some((field) => agent.secret(field))) return "secret";
     if (this.siteWarns(agent, control)) return "warning";
     if (form && control.type === "reset") return fields.some((field) => __atcActions.fieldDirty(field)) ? "unsaved" : undefined;
     return form && ["submit", "image"].includes(control.type) && !this.searches(form, fields) ? "form" : undefined;

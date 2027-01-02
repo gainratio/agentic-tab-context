@@ -7,6 +7,8 @@ import { PAGE_FILES } from "./page-files.js";
 import { sharedTabs } from "./shared.js";
 
 const PAGE_WORLD_OPS = new Set(["watch", "unwatch", "logs"]);
+/** Every frame looks after its own fields. */
+const EVERY_FRAME_OPS = new Set(["mask", "unmask"]);
 const pageTails = new Map();
 
 /** `allowed` is the id of the question the person said yes to. */
@@ -21,19 +23,19 @@ export function runPageOp(tabId, op, allowed) {
 async function executePageOp(tabId, op, allowed) {
   if (op.op === "watch" && !(await sharedTabs()).has(tabId)) return { ok: true };
   const world = PAGE_WORLD_OPS.has(op.op) ? "MAIN" : "ISOLATED";
-  const target = { tabId };
-  await chrome.scripting.executeScript({ target, world, files: PAGE_FILES, injectImmediately: true });
-  const [frame] = await chrome.scripting.executeScript({
-    target,
-    world,
-    injectImmediately: true,
-    func: invokeAgent,
-    args: [op, allowed ?? null],
-  });
-  const result = frame?.result;
-  if (result?.atcPageError) throw new Error(result.atcPageError);
+  const where = { target: { tabId, allFrames: EVERY_FRAME_OPS.has(op.op) }, world, injectImmediately: true };
+  await chrome.scripting.executeScript({ ...where, files: PAGE_FILES });
+  const frames = await chrome.scripting.executeScript({ ...where, func: invokeAgent, args: [op, allowed ?? null] });
+  const failed = frames.find(({ result }) => result?.atcPageError);
+  if (failed) throw new Error(failed.result.atcPageError);
+  const result = frames[0]?.result;
   if (result?.question && world === "MAIN") throw new Error("the page tried to ask the person something in atc's name");
   return result;
+}
+
+/** The browser's own page about a site that can't be reached. No script can run there, and it holds nothing. */
+export function isErrorPage(error) {
+  return /showing error page/i.test(String(error));
 }
 
 function invokeAgent(op, allowed) {

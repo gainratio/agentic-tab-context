@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Sign in</title>
+<!-- Everything sits at a fixed place, so that a test can look at one point of a screenshot. -->
+<style>
+  body { margin: 0 }
+  input, canvas { position: absolute; left: 20px; width: 200px; height: 30px; padding: 0; border: 0; background: rgb(0, 128, 0) }
+  iframe { position: absolute; top: 0; width: 250px; height: 330px; border: 5px solid }
+  dialog { box-sizing: border-box; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; padding: 0; background: none }
+  dialog::backdrop { background: none }
+</style>
+<input style="top: 20px" aria-label="Email" value="ada@example.test">
+<input style="top: 60px" aria-label="Password" value="shown-password">
+<input style="top: 100px" aria-label="Old password" type="password" value="dotted-password">
+<input style="top: 140px" name="code" inputmode="numeric" maxlength="6" value="482913">
+<div id="shadow"></div>
+<canvas style="top: 220px" width="200" height="30"></canvas>
+<dialog><input style="top: 260px" placeholder="New password" value="dialog-password"></dialog>
+<script>
+  const shadow = document.querySelector("#shadow").attachShadow({ mode: "open" });
+  const field = Object.assign(document.createElement("input"), { name: "passwd", defaultValue: "shadow-password", style: "top: 180px" });
+  shadow.append(document.querySelector("style").cloneNode(true), field);
+  document.querySelector("dialog").showModal();
+  new URLSearchParams(location.search).getAll("frame").forEach((src, i) => {
+    document.body.append(Object.assign(document.createElement("iframe"), { src, style: `left: ${300 * (i + 1)}px` }));
+  });
+</script>
+</html>

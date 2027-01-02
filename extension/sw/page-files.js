@@ -4,8 +4,10 @@ export const PAGE_FILES = [
   "page-agent-words.js",
   "page-agent-rows.js",
   "page-agent-match.js",
+  "page-agent-secrets.js",
   "page-agent-risk.js",
   "page-agent-actions.js",
   "page-agent-snapshot.js",
+  "page-agent-mask.js",
   "page-agent.js",
 ];

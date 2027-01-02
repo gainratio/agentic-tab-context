@@ -1,19 +1,9 @@
 /** Captures share an extension-wide quota and a focus lock for each window. */
+import { isErrorPage, runPageOp } from "./page.js";
+
 const windowCaptures = new Map();
-
-async function setRedaction(tabId, enabled) {
-  const target = { tabId };
-  await chrome.scripting.executeScript({ target, files: ["mask-secrets.js"] }).catch(() => undefined);
-  await chrome.scripting.executeScript({ target, func: enabled ? maskSecrets : unmaskSecrets }).catch(() => undefined);
-}
-
-function maskSecrets() {
-  globalThis.__atcMaskSecrets.mask();
-}
-
-function unmaskSecrets() {
-  globalThis.__atcMaskSecrets.unmask();
-}
+/** How long the browser may take to show the covers in every frame. */
+const COVERS_SHOWN_MS = 120;
 
 const CAPTURE_INTERVAL_MS = Math.ceil(1000 / (chrome.tabs.MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND || 2)) + 1;
 let captureTail = Promise.resolve();
@@ -43,18 +33,28 @@ function inWindow(windowId, work) {
   return result;
 }
 
-async function captureSelected(tabId, windowId, options = {}) {
+async function captureSelected(tabId, windowId, { redact = true }) {
   const state = await beginCapture(tabId, windowId);
   try {
     await selectTarget(state);
-    if (options.redact) { await setRedaction(tabId, true); await new Promise((resolve) => setTimeout(resolve, 120)); }
+    await cover(tabId, redact);
     const data = await capturePixels(windowId);
     await assertTarget(state);
     return data;
   } finally {
-    if (options.redact) await setRedaction(tabId, false);
+    await runPageOp(tabId, { op: "unmask" }).catch(() => undefined);
     await finishCapture(state);
   }
+}
+
+/** Without the covers there is no picture. */
+async function cover(tabId, all) {
+  try {
+    await runPageOp(tabId, { op: "mask", all });
+  } catch (error) {
+    if (!isErrorPage(error)) throw error;
+  }
+  await new Promise((resolve) => setTimeout(resolve, COVERS_SHOWN_MS));
 }
 
 async function capturePixels(windowId) {

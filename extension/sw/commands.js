@@ -6,7 +6,7 @@ import { withApproval } from "./approvals.js";
 import { send } from "./native.js";
 import { captureTab } from "./capture.js";
 import { setTabKeepAlive } from "./keepalive.js";
-import { runPageOp } from "./page.js";
+import { isErrorPage, runPageOp } from "./page.js";
 import { assertShared, stopSharing } from "./shared.js";
 
 /** A handler that needs the person's yes returns `{ question }`; `allowed` is the id of the one they said yes to. */
@@ -76,8 +76,7 @@ async function losesWork(tabId, url) {
   try {
     return (await runPageOp(tabId, { op: "unsaved" })).fields > 0;
   } catch (error) {
-    // The browser's own error page has no fields. On any other page that can't be looked at, ask.
-    return !/showing error page/i.test(String(error));
+    return !isErrorPage(error); // On any other page that can't be looked at, ask.
   }
 }
 

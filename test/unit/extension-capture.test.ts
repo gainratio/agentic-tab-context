@@ -10,6 +10,7 @@ function captureHarness(quota?: number) {
   const tabs = new Map([[1, 1], [2, 1], [3, 1], [4, 2], [99, 1], [98, 2]]);
   const listeners = new Set<(event: Activation) => void>();
   let capture = async (windowId: number) => `png-of-tab-${windows.get(windowId)}`;
+  let pageOp = async (_op: string): Promise<void> => undefined;
   let queries = 0;
   let afterQuery = (_windowId: number, _count: number) => {};
   const activate = (tabId: number) => {
@@ -29,11 +30,13 @@ function captureHarness(quota?: number) {
     captureVisibleTab: (windowId: number) => capture(windowId),
     onActivated: { addListener: (listener: (event: Activation) => void) => listeners.add(listener), removeListener: (listener: (event: Activation) => void) => listeners.delete(listener) },
   } };
-  const source = readFileSync(join(import.meta.dirname, "../../extension/sw/capture.js"), "utf8").replace(/export /g, "");
-  const context = vm.createContext({ chrome, setTimeout, performance: { now: () => Date.now() } });
+  const source = readFileSync(join(import.meta.dirname, "../../extension/sw/capture.js"), "utf8").replace(/^import .*$/gm, "").replace(/export /g, "");
+  const runPageOp = (_tabId: number, { op }: { op: string }): Promise<void> => pageOp(op);
+  const context = vm.createContext({ chrome, setTimeout, performance: { now: () => Date.now() }, runPageOp, isErrorPage: () => false });
   vm.runInContext(`${source}\nglobalThis.capture = captureTab`, context);
   return { capture: context.capture as (id: number) => Promise<string>, windows, listeners, activate,
     setCapture: (fn: (windowId: number) => Promise<string>) => { capture = fn; },
+    setPageOp: (fn: typeof pageOp) => { pageOp = fn; },
     setAfterQuery: (fn: typeof afterQuery) => { afterQuery = fn; } };
 }
 
@@ -63,6 +66,24 @@ describe("extension screenshot isolation", () => {
     expect(await h.capture(2)).toBe("png-of-tab-2");
     expect(h.windows.get(1)).toBe(99);
     expect(h.listeners.size).toBe(0);
+  });
+
+  it("covers the secret fields before the picture, and uncovers them after one that failed", async () => {
+    const h = captureHarness();
+    const steps: string[] = [];
+    h.setPageOp(async (op) => { steps.push(op); });
+    h.setCapture(async () => { steps.push("picture"); throw new Error("capture failed"); });
+    await expect(h.capture(1)).rejects.toThrow("capture failed");
+    expect(steps).toEqual(["mask", "picture", "unmask"]);
+  });
+
+  it("takes no picture when the secret fields can't be covered", async () => {
+    const h = captureHarness();
+    const pictures: number[] = [];
+    h.setPageOp(async (op) => { if (op === "mask") throw new Error("no script may run here"); });
+    h.setCapture(async (windowId) => { pictures.push(windowId); return "png"; });
+    await expect(h.capture(1)).rejects.toThrow("no script may run here");
+    expect(pictures).toEqual([]);
   });
 
   it("preserves a user's selection made while checking whether to restore the original tab", async () => {

@@ -1,36 +1,35 @@
-import type { Page } from "playwright-core";
-import { describe, expect, it } from "vitest";
-import { withScreenshotRedaction } from "../../src/drivers/playwright/screenshot-mask.js";
+import type { Frame, Page } from "playwright-core";
+import { beforeEach, describe, expect, it } from "vitest";
+import { withSecretsCovered } from "../../src/drivers/playwright/screenshot-mask.js";
 
-function fakePage(calls: string[]): Page {
-  return {
-    evaluate: async (script: string) => {
-      calls.push(script.includes("mask.remove()") ? "unmask" : "mask");
-    },
-  } as unknown as Page;
-}
+let steps: string[];
+beforeEach(() => { steps = []; });
 
-describe("managed screenshot masking", () => {
-  it("masks before the capture and unmasks after it", async () => {
-    const calls: string[] = [];
-    const saved = await withScreenshotRedaction(fakePage(calls), true, async () => {
-      calls.push("capture");
-      return "saved";
-    });
-    expect(saved).toBe("saved");
-    expect(calls).toEqual(["mask", "capture", "unmask"]);
+const frame = (name: string): Frame => ({
+  evaluate: async (script: string) => { steps.push(`${name}: ${/run\((.*)\)\)$/.exec(script)?.[1]}`); },
+  isDetached: () => false,
+}) as unknown as Frame;
+const broken = (detached: boolean): Frame => ({
+  evaluate: async () => { throw new Error("no script may run here"); },
+  isDetached: () => detached,
+}) as unknown as Frame;
+const page = (...frames: Frame[]): Page => ({ frames: () => frames }) as unknown as Page;
+const picture = async (): Promise<string> => { steps.push("picture"); return "saved"; };
+
+describe("a screenshot of a managed window", () => {
+  it("covers the secret fields in every frame before the picture and uncovers them after it", async () => {
+    expect(await withSecretsCovered(page(frame("top"), frame("inner")), true, picture)).toBe("saved");
+    expect(steps).toEqual(['top: {"op":"mask","all":true}', 'inner: {"op":"mask","all":true}', "picture", 'top: {"op":"unmask"}', 'inner: {"op":"unmask"}']);
   });
 
-  it("unmasks even when the capture fails, and skips masking when opted out", async () => {
-    const calls: string[] = [];
-    await expect(withScreenshotRedaction(fakePage(calls), true, async () => {
-      calls.push("capture");
-      throw new Error("capture failed");
-    })).rejects.toThrow("capture failed");
-    expect(calls).toEqual(["mask", "capture", "unmask"]);
+  it("uncovers them after a picture that failed", async () => {
+    await expect(withSecretsCovered(page(frame("top")), false, async () => { throw new Error("capture failed"); })).rejects.toThrow("capture failed");
+    expect(steps).toEqual(['top: {"op":"mask","all":false}', 'top: {"op":"unmask"}']);
+  });
 
-    const skipped: string[] = [];
-    await withScreenshotRedaction(fakePage(skipped), false, async () => { skipped.push("capture"); });
-    expect(skipped).toEqual(["capture"]);
+  it("isn't taken when a frame can't be covered, unless that frame is gone", async () => {
+    await expect(withSecretsCovered(page(frame("top"), broken(false)), true, picture)).rejects.toThrow("no script may run here");
+    expect(steps).not.toContain("picture");
+    expect(await withSecretsCovered(page(frame("top"), broken(true)), true, picture)).toBe("saved");
   });
 });
