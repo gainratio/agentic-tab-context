@@ -16,7 +16,7 @@ import yaml
 import agentic_tab_context.main as main_module
 from agentic_tab_context.main import AgenticTabContext
 
-CENTRAL_SHA = "8420264d5560b0817579d9c5323ae3a69ce4558d"
+CENTRAL_SHA = "03e7c5cb184e3b91fafa1ee65b87e4e0da3df185"
 REPOSITORY = "gainratio/agentic-tab-context"
 ALLOWED = ("gainratio/agentic-tab-context",)
 FOREIGN_REPOSITORIES = (
