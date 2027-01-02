@@ -48,7 +48,7 @@ describe("actions the person has to allow", () => {
     const context = await open();
     driver.failNext("click", new AtcError("NOT_APPROVED", "the person said no"));
     expect(await service.handle({ method: "click", params: { context, target } })).toMatchObject({ ok: false, error: "NOT_APPROVED" });
-    expect(audit()).toContainEqual(expect.objectContaining({ event: "action", method: "click", outcome: "not_approved" }));
+    expect(audit()).toContainEqual(expect.objectContaining({ event: "action", method: "click", outcome: "not_approved", target: 'role=button name="Delete"' }));
   });
 
   it("are reported and recorded as allowed when the person says yes", async () => {

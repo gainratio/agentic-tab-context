@@ -158,7 +158,7 @@ export class PageCommands {
     const { registry, keepAlive, audit } = this.deps;
     const resolved = this.deps.resolve(params);
     await assertSessionAlive(resolved, registry, keepAlive);
-    const result = redactValue(await recordRefusal(audit, resolved, method, () => op(resolved.driver, resolved.session)));
+    const result = redactValue(await recordRefusal(audit, resolved, method, () => op(resolved.driver, resolved.session), target));
     await refreshLocation(registry, resolved.ctx.id, resolved.driver, resolved.session, keepAlive);
     recordAction(audit, resolved, method, result, target);
     assertActionEffect(result);
