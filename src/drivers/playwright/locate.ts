@@ -7,7 +7,7 @@
  */
 import type { ElementHandle, Locator, Page } from "playwright-core";
 import { AtcError, toErrorCode } from "../../contracts/errors.js";
-import type { Target } from "../../contracts/types.js";
+import type { ControlView, Target } from "../../contracts/types.js";
 import { pageSource } from "../page-agent.js";
 import { chooseIndex } from "../target.js";
 
@@ -33,17 +33,23 @@ function locator(page: Page, target: Target): Locator {
   return page.locator(target.selector);
 }
 
-/** What page-agent-rows.js puts in the page. */
-interface RowCode {
-  __atcAgent: unknown;
+/** What the page files put in the page. */
+interface PageCode {
+  __atcAgent: { control(element: Element): ControlView };
   __atcRows: { inside(agent: unknown, elements: readonly Element[], text: string): { matches?: Element[]; error?: string; message?: string; matched?: number } };
+}
+
+/** The element in the same words as in the extension. */
+export async function controlView(page: Page, element: Found): Promise<ControlView> {
+  await page.evaluate(`${pageSource()}\n;0`);
+  return element.evaluate((el) => (globalThis as unknown as PageCode).__atcAgent.control(el));
 }
 
 /** The same row rule as in the extension. */
 async function inRow(page: Page, elements: readonly Found[], text: string): Promise<Found[]> {
   await page.evaluate(`${pageSource()}\n;0`);
   const { places, error, message, matched } = await page.evaluate(({ elements, text }) => {
-    const { __atcAgent, __atcRows } = globalThis as unknown as RowCode;
+    const { __atcAgent, __atcRows } = globalThis as unknown as PageCode;
     const { matches, ...refusal } = __atcRows.inside(__atcAgent, elements, text);
     return { places: matches?.map((element) => elements.indexOf(element)), ...refusal };
   }, { elements, text });

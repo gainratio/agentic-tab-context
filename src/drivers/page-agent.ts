@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { AtcError, toErrorCode } from "../contracts/errors.js";
 import { assertSafeUploadPath } from "../contracts/path-policy.js";
-import type { ActionResult, FrameView, PageState, Target, UnsupportedContent } from "../contracts/types.js";
+import type { ActionResult, ControlView, FrameView, PageState, Target, UnsupportedContent } from "../contracts/types.js";
 import { describeTarget } from "./target.js";
 
 export const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -89,6 +89,7 @@ export function actOp(action: ActAction, target: Target, value?: string): PageOp
 interface RawAct {
   ok?: unknown;
   approved?: unknown;
+  control?: unknown;
   error?: unknown;
   message?: unknown;
   matched?: unknown;
@@ -97,10 +98,16 @@ interface RawAct {
 /** Turn the agent's act result into an ActionResult or a typed error. */
 export function toActionResult(raw: unknown): ActionResult {
   const result = (typeof raw === "object" && raw !== null ? raw : {}) as RawAct;
-  if (result.ok === true) return { matched: 1, ...(result.approved === true ? { approved: true } : {}) };
+  if (result.ok === true) return { matched: 1, ...toControl(result.control), ...(result.approved === true ? { approved: true } : {}) };
   const message = typeof result.message === "string" ? result.message : "the page action failed";
   const details = typeof result.matched === "number" ? { matched: result.matched } : {};
   throw new AtcError(toErrorCode(result.error), message, details);
+}
+
+function toControl(raw: unknown): Pick<ActionResult, "control"> {
+  if (typeof raw !== "object" || raw === null) return {};
+  const { role, name, row } = raw as Partial<Record<keyof ControlView, unknown>>;
+  return { control: { role: String(role ?? ""), name: String(name ?? ""), ...(typeof row === "string" ? { row } : {}) } };
 }
 
 export interface PageSignature {

@@ -1,13 +1,13 @@
 /**
  * Which row a text belongs to. Pages build their rows in many ways; `--within "Red shirt"` must work
- * the button in that row or none at all. Each page runs through both ways of driving one: the code
- * that the extension puts in a tab, and a window that atc opens.
+ * the button in that row or none at all, and the answer must say which row that was. Each page runs
+ * through both ways of driving one: the code that the extension puts in a tab, and a window that atc opens.
  */
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BrowserContext, Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { BrowserDriver, BrowserSession, Target } from "../../src/contracts/types.js";
+import type { ActionResult, BrowserDriver, BrowserSession, Target } from "../../src/contracts/types.js";
 import { isAtcError } from "../../src/contracts/errors.js";
 import { createDriver } from "../../src/drivers/index.js";
 import { actOp, pageExpression, toActionResult } from "../../src/drivers/page-agent.js";
@@ -32,7 +32,7 @@ beforeAll(async () => {
 
 afterAll(async () => { await driver.close(session); });
 
-const WAYS: Record<string, (target: Target) => Promise<unknown>> = {
+const WAYS: Record<string, (target: Target) => Promise<ActionResult>> = {
   "a shared tab": async (target) => toActionResult(JSON.parse(await page.evaluate(pageExpression(actOp("click", target))))),
   "a window that atc opens": (target) => driver.click(session, target),
 };
@@ -42,17 +42,15 @@ const edit = (whose: string): string => `<button onclick="document.title += '${w
 const [RED, BLUE] = [edit("red"), edit("blue")];
 const SHADOW = (rows: string): string => `<div id="host"></div><script>host.attachShadow({ mode: "open" }).innerHTML = ${JSON.stringify(rows)}</script>`;
 
-/** Whose button was clicked, or the code of the refusal. */
-async function clicked(way: string, html: string, within: string): Promise<string> {
+/** Whose button was clicked, and what the answer says: the row it was in, or why there was no click. */
+async function click(way: string, html: string, within: string): Promise<{ whose: string; row?: string | undefined; refused?: string }> {
   await page.goto("about:blank");
   await page.setContent(`<title></title>${html}`);
-  try {
-    await WAYS[way]!({ kind: "role", role: "button", name: "Edit", within });
-  } catch (error) {
-    expect(await page.title()).toBe("");
-    return isAtcError(error) ? error.code : String(error);
-  }
-  return (await page.title()).trim();
+  const answer = await WAYS[way]!({ kind: "role", role: "button", name: "Edit", within }).then(
+    ({ control }) => ({ row: control?.row }),
+    (error: unknown) => ({ refused: isAtcError(error) ? error.code : String(error) }),
+  );
+  return { whose: (await page.title()).trim(), ...answer };
 }
 
 describe.each(Object.keys(WAYS))("in %s", (way) => {
@@ -74,12 +72,13 @@ describe.each(Object.keys(WAYS))("in %s", (way) => {
     ["rows in a shadow root", SHADOW(`<ul><li>Red shirt ${RED}</li><li>Blue shirt ${BLUE}</li></ul>`)],
     ["the same words in a longer text elsewhere", `<p>Red shirt was saved</p><ul><li>Red shirt ${RED}</li><li>Red shirt XL ${BLUE}</li></ul>`],
     ["a title that is partly bold", `<ul><li>Red <b>shirt</b> ${RED}</li><li>Blue <b>shirt</b> ${BLUE}</li></ul>`],
-  ])("works the button in the row: %s", async (_page, html) => {
-    expect(await clicked(way, html, "Red shirt")).toBe("red");
+    ["buttons in a list of their own", `<article>Red shirt <ul><li>${RED}</li><li><button>Copy</button></li></ul></article><article>Blue shirt <ul><li>${BLUE}</li></ul></article>`],
+  ])("works the button in the row, and says which row: %s", async (_page, html) => {
+    expect(await click(way, html, "Red shirt")).toEqual({ whose: "red", row: expect.stringContaining("Red shirt") });
   });
 
   it("finds a word in a language that doesn't put spaces between words", async () => {
-    expect(await clicked(way, `<ul><li>经典红色衬衫L ${RED}</li><li>经典蓝色衬衫L ${BLUE}</li></ul>`, "红色衬衫")).toBe("red");
+    expect(await click(way, `<ul><li>经典红色衬衫L ${RED}</li><li>经典蓝色衬衫L ${BLUE}</li></ul>`, "红色衬衫")).toEqual({ whose: "red", row: "经典红色衬衫L" });
   });
 
   it.each([
@@ -100,11 +99,11 @@ describe.each(Object.keys(WAYS))("in %s", (way) => {
     ["text that is hidden", `<ul><li>Blue shirt <span hidden>Red shirt</span> ${BLUE}</li></ul>`],
     ["text that only looks similar", `<ul><li>Infrared shirt ${BLUE}</li></ul>`],
   ])("leaves the others alone when that row has no such button: %s", async (_page, html) => {
-    expect(await clicked(way, html, "Red shirt")).toBe("TARGET_NOT_FOUND");
+    expect(await click(way, html, "Red shirt")).toEqual({ whose: "", refused: "TARGET_NOT_FOUND" });
   });
 
   it("doesn't take one number for another", async () => {
-    expect(await clicked(way, `<ul><li>Version 1.2.1 ${BLUE}</li><li>Version 1.20 ${BLUE}</li></ul>`, "Version 1.2")).toBe("TARGET_NOT_FOUND");
+    expect(await click(way, `<ul><li>Version 1.2.1 ${BLUE}</li><li>Version 1.20 ${BLUE}</li></ul>`, "Version 1.2")).toEqual({ whose: "", refused: "TARGET_NOT_FOUND" });
   });
 
   it.each([
@@ -112,6 +111,6 @@ describe.each(Object.keys(WAYS))("in %s", (way) => {
     ["two rows show it, and only one has the button", `<ul><li>Red shirt</li><li>Red shirt ${BLUE}</li></ul>`],
     ["the row has two such buttons", `<ul><li>Red shirt ${RED}${RED}</li><li>Blue shirt ${BLUE}</li></ul>`],
   ])("asks for more when %s", async (_page, html) => {
-    expect(await clicked(way, html, "Red shirt")).toBe("AMBIGUOUS_TARGET");
+    expect(await click(way, html, "Red shirt")).toEqual({ whose: "", refused: "AMBIGUOUS_TARGET" });
   });
 });

@@ -8,10 +8,7 @@ import type { Resolved } from "./page-commands.js";
 /** A successful synthetic action that changed nothing observable must not be reported as success (S-22). */
 export function assertActionEffect(result: ActionResult): void {
   if (result.effect !== "no_visible_change") return;
-  throw new AtcError("ACTION_NO_EFFECT", "the action ran but produced no observable URL, title, or DOM change", {
-    matched: result.matched,
-    effect: result.effect,
-  });
+  throw new AtcError("ACTION_NO_EFFECT", "the action ran but produced no observable URL, title, or DOM change", { ...result });
 }
 
 /** Record a sanitized action outcome; typed values and page content never enter the trail. */

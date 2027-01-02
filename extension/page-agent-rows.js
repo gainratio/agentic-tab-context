@@ -17,29 +17,33 @@ globalThis.__atcRows = {
   inside(agent, elements, text) {
     if (elements.length === 0) return { matches: [] };
     const holders = new Set(elements.flatMap((el) => [...this.up(el)]));
-    const around = (el) => this.around(el, (box) => holders.has(box), el.closest(this.TITLES) !== null);
-    const [row, ...more] = new Set(this.showing(agent, text).map(around).filter(Boolean));
+    const innermost = (el) => this.around(el, (box) => holders.has(box), el.closest(this.TITLES) !== null).next().value;
+    const [row, ...more] = new Set(this.showing(agent, text).map(innermost).filter(Boolean));
     const shown = JSON.stringify(text);
     if (row === undefined) return { error: "TARGET_NOT_FOUND", matched: 0, message: `no row, card or titled section that atc can make out shows ${shown}; check the text, or leave out --within and pick with --nth` };
     if (more.length > 0) return { error: "AMBIGUOUS_TARGET", matched: more.length + 1, message: `${more.length + 1} rows show ${shown}; use more of the text in the row you mean` };
     return { matches: elements.filter((el) => [...this.up(el)].includes(row)) };
   },
-  /** What tells this control's row from the others, such as "Red shirt". Empty outside a row. */
-  textOf(el) {
-    const row = this.around(el, (box) => box.querySelector(this.CONTROLS) !== null, true);
-    return row === undefined ? "" : [...this.words(row)].join(" ").replace(/\s+/g, " ");
+  /** What tells this control's row from the others, such as "Red shirt": more than the control's own name. Empty outside a row. */
+  textOf(el, name) {
+    for (const row of this.around(el, (box) => box.querySelector(this.CONTROLS) !== null, true)) {
+      const text = [...this.words(row)].join(" ").replace(/\s+/g, " ");
+      if (text !== "" && text !== name) return text;
+    }
+    return "";
   },
-  /** The row around an element. `holds` says whether a neighbour proves it, `speaks` whether the element stands for its whole block. */
-  around(start, holds, speaks) {
+  /** The rows around an element, the innermost first. `holds` says whether a neighbour proves one, `speaks` whether the element stands for its whole block. */
+  *around(start, holds, speaks) {
     let listed = false;
     for (const node of this.up(start)) {
-      if (node.matches(this.ROWS)) return node;
       const alike = this.alike(node);
-      if (alike.some(holds)) return node;
+      const row = node.matches(this.ROWS) || alike.some(holds);
+      if (row) yield node;
       listed ||= alike.length > 0;
-      if (node.matches(this.BLOCKS)) return speaks && !listed ? node : undefined;
+      if (!node.matches(this.BLOCKS)) continue;
+      if (!row && speaks && !listed) yield node;
+      return;
     }
-    return undefined;
   },
   /** The element and the boxes around it, also out of shadow roots. */
   *up(el) {

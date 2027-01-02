@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { sendRequest } from "../../src/cli/client.js";
+import { resolvePaths } from "../../src/contracts/paths.js";
 import type { CliResult, Json } from "../helpers/cli.js";
 import { EXTENSION_ID, type World, openWorld } from "../helpers/extension-world.js";
 import { type FixtureServer, startFixtureServer } from "../helpers/fixture-server.js";
@@ -86,9 +88,10 @@ describe("an answer or a command that is too big", () => {
   });
 
   it("a text that is longer than one command can be is refused, and nothing is typed", async () => {
-    const quotes = '"'.repeat(600_000); // Each one takes two bytes on the way.
-    const { json } = await world.atc("type", "--label", "Note", "--value", quotes, "--context", ctx);
-    expect(json).toMatchObject({ ok: false, error: "INVALID_ARGUMENT", message: expect.stringContaining("1 MiB") });
+    const value = '"'.repeat(600_000); // Each one takes two bytes on the way. Linux doesn't let a command line carry this much.
+    const typing = { method: "type", params: { target: { kind: "label", label: "Note" }, value, context: ctx } } as const;
+    const answer = await sendRequest(typing, resolvePaths({ ATC_HOME: world.home }));
+    expect(answer).toMatchObject({ ok: false, error: "INVALID_ARGUMENT", message: expect.stringContaining("1 MiB") });
     expect(await page.getByLabel("Note").inputValue()).toBe("");
   });
 });

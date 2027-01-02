@@ -7,7 +7,7 @@ import { ContextRegistry } from "../../src/daemon/registry.js";
 import { DaemonService } from "../../src/daemon/service.js";
 import { FakeDriver, sequenceRandom } from "../helpers/fake-driver.js";
 
-describe("action effect verification (S-22)", () => {
+describe("what an action's answer says (S-22)", () => {
   let home: string;
   let service: DaemonService;
   let driver: FakeDriver;
@@ -33,6 +33,23 @@ describe("action effect verification (S-22)", () => {
     expect(await service.handle({ method: "click", params: { context, target: { kind: "text", text: "Noop" } } }))
       .toMatchObject({ ok: false, error: "ACTION_NO_EFFECT", effect: "no_visible_change" });
     expect(driver.calls.filter((entry) => entry.method === "click")).toHaveLength(1);
+  });
+
+  it("names the control that was used, also when the action changed nothing", async () => {
+    const context = await open();
+    const click = { method: "click", params: { context, target: { kind: "role", role: "button", name: "save draft" } } } as const;
+    const control = { role: "button", name: "Save draft changes", row: "Invoice 7" };
+    for (const effect of ["dom_changed", "no_visible_change"] as const) {
+      driver.setActionResult("click", { matched: 1, effect, control });
+      expect(await service.handle(click)).toMatchObject({ ok: effect === "dom_changed", effect, control });
+    }
+  });
+
+  it("leaves tokens out of that name, as everywhere else", async () => {
+    const context = await open();
+    driver.setActionResult("click", { matched: 1, effect: "dom_changed", control: { role: "button", name: "Copy ghp_abcdefghijklmnop", row: "Key ghp_abcdefghijklmnop" } });
+    expect(await service.handle({ method: "click", params: { context, target: { kind: "text", text: "Copy" } } }))
+      .toMatchObject({ ok: true, control: { name: "Copy [redacted-token]", row: "Key [redacted-token]" } });
   });
 
   it("keeps reporting success for DOM, title, URL, and unknown effects", async () => {

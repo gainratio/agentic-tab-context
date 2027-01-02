@@ -38,10 +38,11 @@ globalThis.__atcActions = {
     if (el.tagName !== "INPUT" || el.type !== "file") return { ok: false, error: "ACTION_FAILED", message: "target is not a file input" };
     const held = globalThis.__atcRisk.hold(agent, op, el, allowed);
     if (held) return held;
+    const control = agent.control(el);
     el.files = this.fileList(op.files);
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
-    return { ok: true, matched: 1 };
+    return { ok: true, matched: 1, control };
   },
   fileList(files) {
     const transfer = new DataTransfer();

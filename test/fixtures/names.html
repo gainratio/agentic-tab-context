@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Buttons</title></head>
+<body>
+  <p>Clicked: <output id="done"></output></p>
+  <script>
+    // One button for each name in the address, such as names.html?Save draft&Print
+    for (const name of location.search.slice(1).split("&").map(decodeURIComponent)) {
+      document.body.append(Object.assign(document.createElement("button"), { type: "button", textContent: name }));
+    }
+    addEventListener("click", ({ target }) => target.tagName === "BUTTON" && document.getElementById("done").append(`${target.textContent};`));
+  </script>
+</body>
+</html>

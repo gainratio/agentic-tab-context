@@ -2,16 +2,15 @@
  * Passwords and one-time codes stay on the page, also while the page shows them in plain text: when
  * atc reads it, in a screenshot, and before anything is typed into such a field.
  */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { type Browser, type Page, chromium } from "playwright-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { pageExpression } from "../../src/drivers/page-agent.js";
 import { resolveExecutable } from "../../src/drivers/playwright/executables.js";
-import { type Atc, cli } from "../helpers/cli.js";
-import { type World, openWorld } from "../helpers/extension-world.js";
+import type { Atc } from "../helpers/cli.js";
+import type { World } from "../helpers/extension-world.js";
 import { type FixtureServer, startFixtureServer } from "../helpers/fixture-server.js";
+import { type BothRoutes, ROUTES, openBothRoutes } from "../helpers/routes.js";
 
 let fixtures: FixtureServer;
 beforeAll(async () => { fixtures = await startFixtureServer(); });
@@ -107,26 +106,19 @@ describe("a sign-in page that shows its password", () => {
   const TOP = { email: 35, password: 75, dots: 115, code: 155, shadow: 195, canvas: 235, dialog: 275 } as const;
 
   let other: FixtureServer;
-  let folder: string;
+  let routes: BothRoutes;
   let world: World;
   let url: string;
-  const routes: Record<string, Atc> = {};
 
   beforeAll(async () => {
     other = await startFixtureServer();
-    folder = mkdtempSync(join(tmpdir(), "atc-se-"));
     url = `${fixtures.baseUrl}/login.html?frame=${other.baseUrl}/login.html&frame=login.html`;
-    world = await openWorld();
-    await world.sharedTab(url);
-    routes["a shared tab"] = world.atc;
-    routes["a window that atc opens"] = cli({ ATC_HOME: join(folder, "home") });
-    await routes["a window that atc opens"]("open", "chromium", "--headless");
+    routes = await openBothRoutes(url);
+    world = routes.world;
   });
   afterAll(async () => {
-    await routes["a window that atc opens"]?.("shutdown");
-    await world?.close();
+    await routes?.close();
     await other?.close();
-    rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   /** What the picture shows in the middle of each field. */
@@ -145,8 +137,8 @@ describe("a sign-in page that shows its password", () => {
     return colours as Record<string, Record<string, string>>;
   }
 
-  describe.each(["a shared tab", "a window that atc opens"])("in %s", (route) => {
-    const atc: Atc = (...args) => routes[route]!(...args);
+  describe.each(ROUTES)("in %s", (route) => {
+    const atc: Atc = (...args) => routes.atc[route](...args);
     beforeEach(async () => { expect((await atc("goto", url)).json).toMatchObject({ ok: true }); });
 
     it("is read without its secrets", async () => {

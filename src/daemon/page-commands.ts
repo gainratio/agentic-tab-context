@@ -13,7 +13,7 @@ import { type KeepAliveTracker, assertSessionAlive, keepAliveCommand } from "./k
 import { assertSnapshotFits, resolveInspectMaxChars, resolveScreenshotTtlMs } from "./limits.js";
 import { redactEntries } from "./log-shape.js";
 import { type Params, optionalBoolean, optionalNonNegativeInteger, optionalString, requireString, requireTarget } from "./params.js";
-import { redactText, redactUrl } from "./redaction.js";
+import { redactText, redactUrl, redactValue } from "./redaction.js";
 import type { ContextRegistry } from "./registry.js";
 import { fileTimestamp } from "./responses.js";
 import { pruneScreenshots } from "./screenshot-retention.js";
@@ -158,7 +158,7 @@ export class PageCommands {
     const { registry, keepAlive, audit } = this.deps;
     const resolved = this.deps.resolve(params);
     await assertSessionAlive(resolved, registry, keepAlive);
-    const result = await recordRefusal(audit, resolved, method, () => op(resolved.driver, resolved.session));
+    const result = redactValue(await recordRefusal(audit, resolved, method, () => op(resolved.driver, resolved.session)));
     await refreshLocation(registry, resolved.ctx.id, resolved.driver, resolved.session, keepAlive);
     recordAction(audit, resolved, method, result, target);
     assertActionEffect(result);

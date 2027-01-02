@@ -137,7 +137,7 @@ globalThis.__atcAgent =
         control(el) {
           const typed = globalThis.__atcRisk.takesText(el);
           const name = (typed ? this.label(el) || el.getAttribute("placeholder") : this.name(el)) || el.title;
-          const row = globalThis.__atcRows.textOf(el);
+          const row = globalThis.__atcRows.textOf(el, name);
           return { role: this.role(el) || el.tagName.toLowerCase(), name: this.clip(name), ...(row && { row: this.clip(row) }) };
         },
         clip(text) {
@@ -150,10 +150,11 @@ globalThis.__atcAgent =
           if (this.disabled(el)) return { ok: false, error: "ELEMENT_DISABLED", message: `${op.label} is disabled`, matched: 1 };
           const held = globalThis.__atcRisk.hold(this, op, el, allowed);
           if (held) return held;
+          const control = this.control(el); // Now, because the action may change the page.
           if (op.action === "click") el.click();
           if (op.action === "type") this.fill(el, op.value);
-          if (op.action === "select") return this.choose(el, op.value, op.label);
-          return { ok: true, matched: 1 };
+          if (op.action === "select") return { control, ...this.choose(el, op.value, op.label) };
+          return { ok: true, matched: 1, control };
         },
         disabled(el) {
           return el.matches(":disabled") || el.getAttribute("aria-disabled") === "true";

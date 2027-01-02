@@ -25,7 +25,7 @@ import { observePlaywrightAction } from "./observe.js";
 import { describeTarget } from "../target.js";
 import type { ManagedBrowser } from "./executables.js";
 import { ACTION_TIMEOUT_MS, type FailureContext, NAVIGATION_TIMEOUT_MS, guard, navFailure, navigation, selectOption, toAtcError } from "./helpers.js";
-import { findTarget } from "./locate.js";
+import { controlView, findTarget } from "./locate.js";
 import { claimProfile, releaseProfile } from "./locks.js";
 import { validateSinceSeq } from "./logs.js";
 import { ManagedTabs } from "./managed-tabs.js";
@@ -190,9 +190,10 @@ export class PlaywrightDriver implements BrowserDriver {
     const scoped: FailureContext = { ...failure, action: `${failure.action} ${describeTarget(target)}` };
     return observePlaywrightAction(state.page, () => guard(state, scoped, async () => {
       const element = await findTarget(state.page, target);
+      const control = await controlView(state.page, element);
       const approval = await personAllows(state, element, step);
       await perform(element); // The very element the person was asked about, also if the page has changed since.
-      return { matched: 1, ...approval };
+      return { matched: 1, control, ...approval };
     }));
   }
 }

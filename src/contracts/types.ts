@@ -2,9 +2,9 @@
  * Shared contracts for agentic-tab-context (atc). Every module (cli,
  * daemon, drivers) imports from here and never from each other's internals.
  */
-import type { FrameView, UnsupportedContent } from "./action.js";
+import type { ControlView, FrameView, UnsupportedContent } from "./action.js";
 
-export type { FrameView, UnsupportedContent } from "./action.js";
+export type { ControlView, FrameView, UnsupportedContent } from "./action.js";
 
 export const BROWSERS = [
   "chromium",
@@ -123,6 +123,8 @@ export type ActionEffect = "url_changed" | "title_changed" | "dom_changed" | "no
 
 export interface ActionResult {
   matched: number; // always 1 on success
+  /** What was really clicked, filled in or chosen from, so that a wrong one gets noticed. */
+  control?: ControlView;
   /** Best-effort observed effect for drivers that can compare before/after state. */
   effect?: ActionEffect;
   /** The person was asked about this action and allowed it. */
