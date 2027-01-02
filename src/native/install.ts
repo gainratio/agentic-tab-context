@@ -8,9 +8,9 @@ import { dirname, join } from "node:path";
 import { NATIVE_HOST_NAME } from "../contracts/extension.js";
 import { AtcError } from "../contracts/errors.js";
 import type { Paths } from "../contracts/protocol.js";
-import { PACKAGE_ROOT } from "../drivers/page-agent.js";
+import { EXTENSION_DIR, PACKAGE_ROOT } from "../drivers/page-agent.js";
 
-export const EXTENSION_DIR = join(PACKAGE_ROOT, "extension");
+export { EXTENSION_DIR };
 export const CHROME_WEB_STORE_EXTENSION_ID = "bdjnjipgnacnpgomkcbabgabejmjkllb";
 const HOST_ENTRY = join(PACKAGE_ROOT, "dist", "native", "main.js");
 const ID_ALPHABET_OFFSET = "a".charCodeAt(0);

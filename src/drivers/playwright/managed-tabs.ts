@@ -98,7 +98,7 @@ export class ManagedTabs {
   private binding(owner: Owner, tab: ManagedPage): SessionState {
     return {
       id: randomUUID(), ownerId: owner.root.id, tabId: tab.id,
-      profileDir: owner.root.profileDir, context: owner.root.context, page: tab.page,
+      profileDir: owner.root.profileDir, riskRule: owner.root.riskRule, context: owner.root.context, page: tab.page,
       consoleLog: tab.consoleLog, networkLog: tab.networkLog,
       disconnectCallbacks: [], disconnected: false,
     };

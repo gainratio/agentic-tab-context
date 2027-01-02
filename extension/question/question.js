@@ -6,19 +6,6 @@
 globalThis.ATCQuestion = {
   /** The box can open under a click or a key that was meant for the page. Until then only "no" works. */
   ALLOW_AFTER_MS: 500,
-  WHY: {
-    delete: "This can remove something for good.",
-    pay: "This can cost money.",
-    payment: "This page takes payments, so this can cost money.",
-    send: "This can send, publish or agree to something in your name.",
-    account: "This can change your account or your sign-in.",
-    form: "This sends a form.",
-    secret: "This uses a password or a code.",
-    upload: "The website gets a copy of the file.",
-    unsaved: "Something typed on the page isn't saved and would be lost.",
-    warning: "The website itself asks for a confirmation here.",
-    key: "It isn't clear what this key does here.",
-  },
   box: null,
   shown: null,
   allowTimer: undefined,
@@ -39,8 +26,9 @@ globalThis.ATCQuestion = {
     if (this.shown !== null) this.show(this.shown);
   },
   show(question) {
-    const facts = { "In the row": question.control?.row, "On the page": question.title, Website: new URL(question.url).host };
-    this.open({ title: this.title(question), facts, why: this.WHY[question.why], no: "Don't allow", yes: "Allow once", note: "No answer within a minute counts as no." }, (allow) => void this.answer(allow));
+    const words = ATCQuestionWords;
+    const box = { title: words.title(question), facts: words.facts(question), why: words.WHY[question.why], no: "Don't allow", yes: "Allow once", note: words.UNANSWERED };
+    this.open(box, (allow) => void this.answer(allow));
   },
   /** The same words as in the side panel's own box. */
   shareSensitive(host, category, share) {
@@ -76,26 +64,11 @@ globalThis.ATCQuestion = {
     this.box = null;
     document.body.classList.remove("asking");
   },
-  /** "Your assistant wants to click “Delete”". */
-  title(question) {
-    const name = this.quoted(question.control?.name);
-    const parts = {
-      click: () => ["click ", name],
-      type: () => ["type into ", name],
-      select: () => ["choose ", this.quoted(question.choice), " in ", name],
-      press: () => [`press ${question.key === " " ? "Space" : question.key} on `, name],
-      upload: () => ["give ", this.quoted(question.file), " to ", name],
-      leave: () => (question.to === undefined ? ["leave this page"] : ["open ", this.element("bdi", "", question.to)]),
-    }[question.action]();
-    return ["Your assistant wants to ", ...parts];
-  },
   heading(title) {
-    const heading = this.element("h2", "question-title", ...title);
+    const parts = title.map((part) => (part.page === undefined ? part : this.element("bdi", "", part.page)));
+    const heading = this.element("h2", "question-title", ...parts);
     heading.id = "question-title";
     return heading;
-  },
-  quoted(name) {
-    return name ? this.element("bdi", "", `“${name}”`) : "something without a name";
   },
   facts(facts) {
     const known = Object.entries(facts).filter(([, value]) => value);

@@ -153,7 +153,8 @@ export interface NetworkEntry {
 }
 
 export interface OpenOptions {
-  profile: string;
+  /** Where the window keeps its sign-ins. Without one it starts empty and leaves nothing behind. */
+  profile?: string;
   headless: boolean;
 }
 

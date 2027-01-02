@@ -5,7 +5,7 @@
  */
 import { AtcError } from "../contracts/errors.js";
 import { PROFILE_PATTERN } from "../contracts/patterns.js";
-import { BROWSERS, type BindOptions, type BrowserName, SIMPLE_LOCATOR_KINDS, type Target, simpleTarget } from "../contracts/types.js";
+import { BROWSERS, type BindOptions, type BrowserName, type OpenOptions, SIMPLE_LOCATOR_KINDS, type Target, simpleTarget } from "../contracts/types.js";
 
 export type Params = Record<string, unknown>;
 
@@ -88,12 +88,12 @@ export function workspaceOf(params: Params): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
 }
 
-export function profileParam(params: Params): string {
-  const profile = optionalString(params, "profile") ?? "default";
-  if (!PROFILE_PATTERN.test(profile)) {
-    throw invalid(`profile must match ${PROFILE_PATTERN.source}`);
-  }
-  return profile;
+/** How to open a window. A hidden one has a saved profile only if it is named; otherwise it starts empty. */
+export function openOptions(params: Params, env: NodeJS.ProcessEnv): OpenOptions {
+  const headless = optionalBoolean(params, "headless") ?? env.ATC_HEADLESS === "1";
+  const profile = optionalString(params, "profile") ?? (headless ? undefined : "default");
+  if (profile !== undefined && !PROFILE_PATTERN.test(profile)) throw invalid(`profile must match ${PROFILE_PATTERN.source}`);
+  return { headless, ...(profile !== undefined && { profile }) };
 }
 
 export function requireTarget(params: Params): Target {

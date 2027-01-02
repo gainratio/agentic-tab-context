@@ -6,12 +6,15 @@ import { AtcError } from "../contracts/errors.js";
 import type { BrowserDriver, BrowserName } from "../contracts/types.js";
 import { MANAGED_BROWSERS, type ManagedBrowser } from "./playwright/executables.js";
 import { PlaywrightDriver } from "./playwright/driver.js";
+import type { launchContext } from "./playwright/session.js";
 
 export interface DriverOptions {
   /** Directory holding one user-data dir per profile name. */
   profilesDir: string;
   /** Overrides the `chromium` executable (ATC_CHROMIUM_PATH). */
   executablePath?: string;
+  /** Starts the browser. Tests put a hidden one in the place of a visible one. */
+  launch?: typeof launchContext;
   /** The shared driver for tabs reached through the browser extension. */
   extensionDriver?: BrowserDriver;
 }

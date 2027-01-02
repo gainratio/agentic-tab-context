@@ -1,7 +1,7 @@
 /**
  * Action helpers, error mapping, and navigation settling for PlaywrightDriver.
  */
-import { errors, type Locator, type Page } from "playwright-core";
+import { type ElementHandle, type Page, errors } from "playwright-core";
 import { AtcError, type ErrorCode } from "../../contracts/errors.js";
 import type { Target } from "../../contracts/types.js";
 import { describeTarget, pickOption, type SelectOptionInfo } from "../target.js";
@@ -35,8 +35,8 @@ export function fireDisconnect(state: DisconnectableState): void {
   }
 }
 
-export async function selectOption(locator: Locator, target: Target, value: string): Promise<void> {
-  const options = await readSelectOptions(locator);
+export async function selectOption(select: ElementHandle<Element>, target: Target, value: string): Promise<void> {
+  const options = await readSelectOptions(select);
   if (options === null) {
     throw new AtcError("ACTION_FAILED", `Target ${describeTarget(target)} is not a <select> element`);
   }
@@ -48,11 +48,11 @@ export async function selectOption(locator: Locator, target: Target, value: stri
       { matched: 0 },
     );
   }
-  await locator.selectOption(choice, { timeout: ACTION_TIMEOUT_MS });
+  await select.selectOption(choice, { timeout: ACTION_TIMEOUT_MS });
 }
 
-function readSelectOptions(locator: Locator): Promise<SelectOptionInfo[] | null> {
-  return locator.evaluate((element) =>
+function readSelectOptions(select: ElementHandle<Element>): Promise<SelectOptionInfo[] | null> {
+  return select.evaluate((element) =>
     element instanceof HTMLSelectElement
       ? Array.from(element.options, (option) => ({ label: option.label, value: option.value }))
       : null,

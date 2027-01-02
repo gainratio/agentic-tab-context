@@ -26,21 +26,26 @@ globalThis.__atcRisk = {
    * the id of the question they said yes to. It counts once, and only while that question is still right.
    */
   hold(agent, op, el, allowed) {
-    const why = this.why(agent, op, el);
-    if (why === undefined) return undefined;
-    const question = { action: op.op === "act" ? op.action : op.op, why, url: location.href, control: agent.control(el), ...this.details(op) };
+    const question = this.question(agent, op, el);
+    if (question === undefined) return undefined;
     const id = JSON.stringify(question);
     const approved = allowed === id && agent.asked.get(el) === id;
     if (approved) agent.asked.delete(el);
     else agent.asked.set(el, id);
     return approved ? undefined : { question: { ...question, id } };
   },
+  question(agent, op, el) {
+    const why = this.why(agent, op, el);
+    return why && { action: op.op === "act" ? op.action : op.op, why, url: location.href, control: op.op === "leave" ? undefined : agent.control(el), ...this.details(op) };
+  },
   details(op) {
+    if (op.op === "leave") return { to: op.to };
     if (op.op === "press") return { key: op.key };
     if (op.op === "upload") return { file: op.files.map((file) => file.name).join(", ") };
     return op.action === "select" ? { choice: op.value } : {};
   },
   why(agent, op, el) {
+    if (op.op === "leave") return __atcWords.kindOfAddress(op.to) ?? (__atcActions.unsaved(agent).fields > 0 ? "unsaved" : undefined);
     if (op.op === "upload") return "upload";
     if (op.op === "press") return this.press(agent, op.key, el);
     if (op.action === "type") return agent.password(el) ? "secret" : undefined;

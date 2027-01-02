@@ -3,6 +3,7 @@
  * Every outcome is a `Response`; nothing throws out of `handle`.
  */
 import { AtcError } from "../contracts/errors.js";
+import { TEMPORARY_PROFILE } from "../contracts/patterns.js";
 import { AuditTrail } from "./audit.js";
 import type { Method, OkResponse, Paths, Request, Response } from "../contracts/protocol.js";
 import type { BrowserDriver, BrowserName, BrowserSession, DriverFactory, LiveTab } from "../contracts/types.js";
@@ -15,7 +16,7 @@ import { doctorReport } from "./doctor.js";
 import { eachResponse, isEachRequest } from "./each.js";
 import { KeepAliveTracker, applyKeepAlive, syncLiveTabs } from "./keepalive.js";
 import { type Handler, PageCommands, refreshLocation } from "./page-commands.js";
-import { type Params, optionalBoolean, optionalNonNegativeInteger, profileParam, requireBrowser, requireString, workspaceOf } from "./params.js";
+import { type Params, openOptions, optionalBoolean, optionalNonNegativeInteger, requireBrowser, requireString, workspaceOf } from "./params.js";
 import type { ContextRegistry } from "./registry.js";
 import { noCurrent, parseRequest, redact, toErrorResponse, typedValueOf } from "./responses.js";
 import { extensionTabToOpen } from "./tabs.js";
@@ -106,13 +107,13 @@ export class DaemonService {
 
   private async open(params: Params): Promise<OkResponse> {
     const browser = requireBrowser(params);
-    const profile = profileParam(params);
-    const headless = optionalBoolean(params, "headless") ?? this.env.ATC_HEADLESS === "1";
+    const options = openOptions(params, this.env);
+    const profile = options.profile ?? TEMPORARY_PROFILE;
     const makeCurrent = optionalBoolean(params, "use") ?? false;
     const workspace = workspaceOf(params);
     if (browser === "extension") return this.binder.bind({ tab: (await extensionTabToOpen(this.deps.extensionDriver)).tabId, use: makeCurrent, ...(workspace === undefined ? {} : { workspace }) });
     const driver = this.driverFor(browser);
-    const session = await driver.open({ profile, headless });
+    const session = await driver.open(options);
     const identity = session.tabId === undefined ? {} : { source: "managed" as const, tabId: session.tabId };
     const ctx = this.registry.create({ browser, profile, ...identity, createdAt: this.now().toISOString(), ...(workspace === undefined ? {} : { workspaceId: workspace }) }, session);
     this.attach(ctx.id, driver, session);

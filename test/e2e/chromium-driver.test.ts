@@ -68,8 +68,9 @@ describe("ChromiumDriver (e2e, headless)", () => {
   let session: BrowserSession;
   const opened: BrowserSession[] = [];
 
-  async function openSession(profile: string): Promise<BrowserSession> {
-    const result = await driver.open({ profile, headless: true });
+  /** Without a profile the window starts empty, and then nothing in it waits for a person. */
+  async function openSession(profile?: string): Promise<BrowserSession> {
+    const result = await driver.open({ headless: true, ...(profile !== undefined && { profile }) });
     opened.push(result);
     return result;
   }
@@ -82,7 +83,7 @@ describe("ChromiumDriver (e2e, headless)", () => {
       profilesDir: join(workDir, "profiles"),
       ...(executablePath === undefined ? {} : { executablePath }),
     });
-    session = await openSession("main");
+    session = await openSession();
   });
 
   afterAll(async () => {
@@ -280,8 +281,10 @@ describe("ChromiumDriver (e2e, headless)", () => {
   });
 
   it("refuses to open a profile that is already in use", async () => {
+    const first = await openSession("main");
     const error = await expectAtcError(driver.open({ profile: "main", headless: true }), "ACTION_FAILED");
     expect(error.message).toContain("main");
+    await driver.close(first);
   });
 
   it("refuses a profile whose user-data dir is locked by another live Chromium process", async () => {

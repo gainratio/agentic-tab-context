@@ -11,8 +11,8 @@ import type { ActionResult, FrameView, PageState, Target, UnsupportedContent } f
 import { describeTarget } from "./target.js";
 
 export const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const EXTENSION = join(PACKAGE_ROOT, "extension");
-const { PAGE_FILES } = (await import(pathToFileURL(join(EXTENSION, "sw", "page-files.js")).href)) as { PAGE_FILES: readonly string[] };
+export const EXTENSION_DIR = join(PACKAGE_ROOT, "extension");
+const { PAGE_FILES } = (await import(pathToFileURL(join(EXTENSION_DIR, "sw", "page-files.js")).href)) as { PAGE_FILES: readonly string[] };
 
 export type ActAction = "click" | "type" | "select";
 
@@ -30,10 +30,15 @@ export type PageOp =
 
 let cachedSource: string | undefined;
 
+/** The in-page code as one script. */
+export function pageSource(): string {
+  cachedSource ??= PAGE_FILES.map((file) => readFileSync(join(EXTENSION_DIR, file), "utf8")).join("\n");
+  return cachedSource;
+}
+
 /** A self-contained script expression that runs `op` and evaluates to its JSON result. */
 export function pageExpression(op: PageOp): string {
-  cachedSource ??= PAGE_FILES.map((file) => readFileSync(join(EXTENSION, file), "utf8")).join("\n");
-  return `${cachedSource}\n;JSON.stringify(globalThis.__atcAgent.run(${JSON.stringify(op)}))`;
+  return `${pageSource()}\n;JSON.stringify(globalThis.__atcAgent.run(${JSON.stringify(op)}))`;
 }
 
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
