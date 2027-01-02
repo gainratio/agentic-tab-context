@@ -20,7 +20,7 @@ import type {
 } from "../../contracts/types.js";
 import type { DriverOptions } from "../index.js";
 import { pageExpression, toPageState } from "../page-agent.js";
-import { type Step, personAllows, riskRule } from "./approval.js";
+import { type Leave, type Step, personAllows, riskRule } from "./approval.js";
 import { observePlaywrightAction } from "./observe.js";
 import { describeTarget } from "../target.js";
 import type { ManagedBrowser } from "./executables.js";
@@ -69,7 +69,7 @@ export class PlaywrightDriver implements BrowserDriver {
 
   async navigate(session: BrowserSession, url: string): Promise<void> {
     const state = this.live(session);
-    await this.leave(state, navFailure("navigate", url), () => state.page.goto(url, LOAD), url);
+    await this.leave(state, navFailure("navigate", url), () => state.page.goto(url, LOAD), { to: url });
   }
 
   async back(session: BrowserSession): Promise<void> {
@@ -84,7 +84,7 @@ export class PlaywrightDriver implements BrowserDriver {
 
   async reload(session: BrowserSession): Promise<void> {
     const state = this.live(session);
-    await this.leave(state, navFailure("reload", state.page.url()), () => state.page.reload(LOAD));
+    await this.leave(state, navFailure("reload", state.page.url()), () => state.page.reload(LOAD), { sendsForm: state.networkLog.fromForm });
   }
 
   async location(session: BrowserSession): Promise<{ url: string; title: string }> {
@@ -178,9 +178,9 @@ export class PlaywrightDriver implements BrowserDriver {
     return state;
   }
 
-  private async leave(state: SessionState, failure: FailureContext, go: () => Promise<unknown>, to?: string): Promise<void> {
+  private async leave(state: SessionState, failure: FailureContext, go: () => Promise<unknown>, more: Omit<Leave, "op"> = {}): Promise<void> {
     await navigation(state, state.page, failure, async () => {
-      await personAllows(state, state.page, { op: "leave", ...(to !== undefined && { to }) });
+      await personAllows(state, state.page, { op: "leave", ...more });
       await go();
     });
   }

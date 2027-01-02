@@ -5,7 +5,7 @@
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { BrowserContext, CDPSession, Page } from "playwright-core";
+import type { BrowserContext, CDPSession, Page, Route } from "playwright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionResult, BrowserDriver, BrowserSession, Target } from "../../src/contracts/types.js";
 import { createDriver } from "../../src/drivers/index.js";
@@ -224,6 +224,48 @@ describe("a visible window", () => {
       expect(await person.asked()).toContain("isn't saved and would be lost");
       await Promise.all([expect(leaving).rejects.toMatchObject(NOT_APPROVED), person.answer(false)]);
       expect(await page.inputValue("#name")).toBe("half-written");
+    });
+  });
+
+  /** A person's own browser asks by itself before it does this. One that Playwright starts doesn't. */
+  describe("loading a page again that a sent form led to", () => {
+    let sent: number;
+
+    async function order(answer: Parameters<Route["fulfill"]>[0]): Promise<void> {
+      sent = 0;
+      await page.route("**/order", (route) => { sent += 1; return route.fulfill(answer); });
+      await page.evaluate(() => { document.body.innerHTML = '<form method="post" action="/order"></form>'; });
+      await Promise.all([page.waitForEvent("load"), page.evaluate(() => document.forms[0]!.submit())]);
+    }
+
+    afterEach(() => page.unrouteAll());
+
+    it("asks first, because that sends the form once more", async () => {
+      await order({ contentType: "text/html", body: "<title>Thanks</title>" });
+      const reloading = driver.reload(session);
+      expect(await person.asked()).toMatch(/wants to load this page again[^]*This sends a form/);
+      await Promise.all([expect(reloading).rejects.toMatchObject(NOT_APPROVED), person.answer(false)]);
+      expect(sent).toBe(1);
+      const again = driver.reload(session);
+      await person.answer(true);
+      await again;
+      expect(sent).toBe(2);
+    });
+
+    it("still asks after a download from that page", async () => {
+      await order({ contentType: "text/html", body: "<title>Thanks</title>" });
+      await page.route("**/receipt", (route) => route.fulfill({ headers: { "content-disposition": "attachment" }, body: "made up" }));
+      await Promise.all([page.waitForEvent("download"), page.evaluate(() => { location.href = "/receipt"; })]);
+      const reloading = driver.reload(session);
+      await Promise.all([expect(reloading).rejects.toMatchObject(NOT_APPROVED), person.answer(false)]);
+      expect(sent).toBe(1);
+    });
+
+    it("doesn't ask when the website led on to an ordinary page", async () => {
+      await order({ status: 303, headers: { location: "/pricing.html" } });
+      expect(page.url()).toContain("/pricing.html");
+      await driver.reload(session);
+      expect([sent, person.open]).toEqual([1, undefined]);
     });
   });
 });

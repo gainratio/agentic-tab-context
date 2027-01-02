@@ -162,12 +162,26 @@ describe("typing and keys", () => {
     ["Enter in a form", '<form><input id="it"></form>', "Enter", "form"],
     ["Enter where people type messages", '<div id="it" contenteditable>hi</div>', "Enter", "key"],
     ["Delete on something picked", '<div id="it" tabindex="0">mail</div>', "Delete", "key"],
+    ["Enter on the site's own question", '<div id="it" role="dialog" tabindex="-1"><p>Do you really want to delete all three of these photos?</p><button>Ja</button></div>', "Enter", "warning"],
     ["Enter in a search", '<form role="search"><input id="it"></form>', "Enter", "goes ahead"],
     ["Delete while typing", '<input id="it">', "Delete", "goes ahead"],
     ["an arrow key", '<button id="it">Löschen</button>', "ArrowDown", "goes ahead"],
   ])("%s", async (_what, html, key, reason) => {
     await show(html);
     await page.locator("#it").focus();
+    expect((await run({ op: "press", key })).question?.why ?? "goes ahead").toBe(reason);
+  });
+
+  /** Then a key goes to the page as a whole. Drawing tools and file lists delete whatever is picked. */
+  it.each([
+    ["Delete", "<canvas></canvas>", "Delete", "key"],
+    ["Backspace", "<canvas></canvas>", "Backspace", "key"],
+    ["Enter while the site itself asks", '<div role="alertdialog"><p>Wirklich?</p><button>Ja</button></div>', "Enter", "warning"],
+    ["Enter while the site's question is hidden", '<div role="alertdialog" hidden><p>Wirklich?</p><button>Ja</button></div>', "Enter", "goes ahead"],
+    ["Enter on an ordinary page", "<p>Delete</p>", "Enter", "goes ahead"],
+    ["Space on an ordinary page", "<p>Delete</p>", " ", "goes ahead"],
+  ])("with nothing focused: %s", async (_what, html, key, reason) => {
+    await show(html);
     expect((await run({ op: "press", key })).question?.why ?? "goes ahead").toBe(reason);
   });
 });

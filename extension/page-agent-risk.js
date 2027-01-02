@@ -8,6 +8,8 @@ globalThis.__atcRisk = {
   OTHER_CONTROLS: "a[href],label,summary,input,select,textarea,[role=link],[role=option],[role=tab],[role=checkbox],[role=radio],[role=switch]",
   /** These open, pick or show something and can be clicked back. */
   SWITCHES: "[role=tab],[role=checkbox],[role=radio],[role=switch],[aria-haspopup],[aria-expanded],[aria-pressed]",
+  /** Boxes that open in front of a page. */
+  BOXES: "dialog,[role=dialog],[role=alertdialog],[aria-modal=true]",
   /** A link, or a plain box, with more words than this is a headline and not a button. */
   LONGEST_LABEL: 8,
   DANGER_CLASS: /(?:^|[\s_-])(?:danger|destructive|delete|remove|trash)(?:$|[\s_-])/i,
@@ -36,7 +38,7 @@ globalThis.__atcRisk = {
   },
   question(agent, op, el) {
     const why = this.why(agent, op, el);
-    return why && { action: op.op === "act" ? op.action : op.op, why, url: location.href, control: op.op === "leave" ? undefined : agent.control(el), ...this.details(op) };
+    return why && { action: op.op === "act" ? op.action : op.op, why, url: location.href, control: op.op === "leave" || el === document.body ? undefined : agent.control(el), ...this.details(op) };
   },
   details(op) {
     if (op.op === "leave") return { to: op.to };
@@ -45,7 +47,7 @@ globalThis.__atcRisk = {
     return op.action === "select" ? { choice: op.value } : {};
   },
   why(agent, op, el) {
-    if (op.op === "leave") return __atcWords.kindOfAddress(op.to) ?? (__atcActions.unsaved(agent).fields > 0 ? "unsaved" : undefined);
+    if (op.op === "leave") return op.sendsForm ? "form" : __atcWords.kindOfAddress(op.to) ?? (__atcActions.unsaved(agent).fields > 0 ? "unsaved" : undefined);
     if (op.op === "upload") return "upload";
     if (op.op === "press") return this.press(agent, op.key, el);
     if (op.action === "type") return agent.secret(el) ? "secret" : undefined;
@@ -129,7 +131,7 @@ globalThis.__atcRisk = {
   /** The site asks "are you sure?" before this button works, or this is the box that asks. */
   siteWarns(agent, control) {
     if (control.closest("[data-confirm],[data-turbo-confirm],[hx-confirm],[data-hx-confirm],[role=alertdialog]")) return true;
-    const box = control.closest("dialog,[role=dialog],[aria-modal=true]");
+    const box = control.closest(this.BOXES);
     return box !== null && __atcWords.kindOf(agent.text(box)) !== undefined;
   },
   /** A search changes nothing: a form that says it is one, or a single text field that opens an address. */
@@ -139,14 +141,17 @@ globalThis.__atcRisk = {
     if (only === undefined || more.length > 0) return false;
     return only.type === "search" || (only.type === "text" && form.getAttribute("method")?.toLowerCase() === "get");
   },
-  /** A key acts on whatever has the focus. */
+  /** A key acts on whatever has the focus. Without a field or a button there, the page itself may delete what is picked, or take Enter as a yes. */
   press(agent, key, el) {
-    const nowhere = el === document.body;
-    if (key === "Delete" || key === "Backspace") return nowhere || this.takesText(el) ? undefined : "key";
-    if (nowhere || (key !== "Enter" && key !== " ")) return undefined;
+    if (key === "Delete" || key === "Backspace") return this.takesText(el) ? undefined : "key";
+    if (key !== "Enter" && key !== " ") return undefined;
     if (el.tagName === "IFRAME") return "key";
-    if (!this.takesText(el)) return this.click(agent, el);
-    return key === "Enter" ? this.enter(agent, el) : undefined;
+    if (this.takesText(el)) return key === "Enter" ? this.enter(agent, el) : undefined;
+    if (!el.closest(`${this.BUTTONS},${this.OTHER_CONTROLS}`) && this.warningOpen(agent)) return "warning";
+    return el === document.body ? undefined : this.click(agent, el);
+  },
+  warningOpen(agent) {
+    return agent.elements().some((el) => el.matches(this.BOXES) && agent.visible(el) && this.siteWarns(agent, el));
   },
   /** Enter in a field works the form's first submit button, picks from an open list, or sends a message. */
   enter(agent, el) {

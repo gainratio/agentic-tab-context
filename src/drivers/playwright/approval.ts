@@ -29,7 +29,10 @@ export type Step =
   | { op: "act"; action: ActAction; value?: string }
   | { op: "press"; key: string }
   | { op: "upload"; files: ReadonlyArray<{ name: string }> }
-  | { op: "leave"; to?: string };
+  | Leave;
+
+/** `sendsForm` is for loading a page again that a sent form led to. A person's own browser asks about that by itself; one that Playwright starts doesn't. */
+export interface Leave { op: "leave"; to?: string; sendsForm?: boolean }
 
 /** Finds the element it is used on, unless the step is risky and the rule or the person says no. */
 const ENGINE = "atcstep";

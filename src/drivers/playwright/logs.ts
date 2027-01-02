@@ -42,6 +42,23 @@ export class SeqLog<T extends { seq: number }> {
   }
 }
 
+/** The requests of one page. It also knows whether a sent form led there, because loading such a page again sends the form once more. */
+export class NetworkLog extends SeqLog<NetworkEntry> {
+  private pageFromForm = false;
+  private nextFromForm = false;
+
+  get fromForm(): boolean {
+    return this.pageFromForm || this.nextFromForm;
+  }
+
+  watch(page: Page): void {
+    page.on("request", (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) this.nextFromForm = request.method() !== "GET";
+    });
+    page.on("domcontentloaded", () => { this.pageFromForm = this.nextFromForm; }); // Not before: a download leaves the page where it is.
+  }
+}
+
 export function truncateLogString(value: string, maxBytes: number = MAX_LOG_ENTRY_BYTES): string {
   if (Buffer.byteLength(value, "utf8") <= maxBytes) return value;
   const suffix = "...[truncated]";
@@ -73,9 +90,10 @@ export function validateSinceSeq(sinceSeq: number): number {
   return sinceSeq;
 }
 
-export function attachPageLogs(page: Page, consoleLog: SeqLog<ConsoleEntry>, networkLog: SeqLog<NetworkEntry>): void {
+export function attachPageLogs(page: Page, consoleLog: SeqLog<ConsoleEntry>, networkLog: NetworkLog): void {
   recordConsole(page, consoleLog);
   recordNetwork(page, networkLog);
+  networkLog.watch(page);
 }
 
 function recordConsole(page: Page, consoleLog: SeqLog<ConsoleEntry>): void {

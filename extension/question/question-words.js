@@ -22,9 +22,9 @@ globalThis.ATCQuestionWords = {
       click: () => ["click ", name],
       type: () => ["type into ", name],
       select: () => ["choose ", this.quoted(question.choice), " in ", name],
-      press: () => [`press ${question.key === " " ? "Space" : question.key} on `, name],
+      press: () => [`press ${question.key === " " ? "Space" : question.key}`, ...(question.control ? [" on ", name] : [])],
       upload: () => ["give ", this.quoted(question.file), " to ", name],
-      leave: () => (question.to === undefined ? ["leave this page"] : ["open ", { page: question.to }]),
+      leave: () => (question.to === undefined ? [question.why === "form" ? "load this page again" : "leave this page"] : ["open ", { page: question.to }]),
     }[question.action]();
     return ["Your assistant wants to ", ...parts];
   },

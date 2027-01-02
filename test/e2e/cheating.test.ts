@@ -14,7 +14,10 @@ import { EXTENSION_ID, type World, openWorld } from "../helpers/extension-world.
 import { type FixtureServer, startFixtureServer } from "../helpers/fixture-server.js";
 import { Impostor } from "../helpers/impostor.js";
 
-declare const chrome: { runtime: { sendMessage(message: unknown): Promise<unknown> } };
+declare const chrome: {
+  runtime: { sendMessage(message: unknown): Promise<unknown> };
+  action: { getBadgeText(details: object): Promise<string> };
+};
 
 let world: World;
 let fixtures: FixtureServer;
@@ -34,10 +37,11 @@ afterAll(async () => {
   await fixtures?.close();
 });
 
-/** A question that a failed test left open would stand in the way of the next one. */
+/** What a failed test left behind would stand in the way of the next one: the popup's page in a tab, or an open question. */
 afterEach(async () => {
-  const left = await world.person.surface("popup/popup.html");
-  if (left !== null && (await left.text()).includes("Allow once")) await left.click("Don't allow");
+  for (const page of world.context.pages()) if (page.url() === POPUP) await page.close();
+  const open = await world.worker.evaluate(() => chrome.action.getBadgeText({}));
+  if (open !== "") await ((await world.person.surface("popup/popup.html")) ?? (await world.person.openPopup(shop))).click("Don't allow");
   await shop.close();
 });
 

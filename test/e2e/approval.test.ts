@@ -80,6 +80,17 @@ describe("a click that can't be undone", () => {
     await page.goto(`${fixtures.baseUrl}/shop.html`);
   });
 
+  it("asks about the Delete key with nothing focused, because the page may delete whatever is picked", async () => {
+    await page.evaluate(() => addEventListener("keydown", ({ key }) => document.getElementById("done")?.append(key)));
+    const running = world.atc("press", "Delete");
+    const box = await world.person.asked();
+    expect(await box.text()).toMatch(/wants to press Delete\n/);
+    expect(await done()).toBe("");
+    await box.click("Allow once");
+    expect((await running).json).toMatchObject({ ok: true, approved: true });
+    expect(await done()).toBe("Delete");
+  });
+
   it("doesn't ask about a harmless button", async () => {
     expect((await click("Show sizes")).json).toMatchObject({ ok: true, matched: 1 });
     expect(await done()).toBe("Show sizes;");

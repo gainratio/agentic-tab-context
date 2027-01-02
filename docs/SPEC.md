@@ -84,8 +84,9 @@ Every page command accepts `--context C` (`-c C`). Short flags: `-q` query, `-b`
 
 Your assistant can't approve these. You do, in the browser:
 
-- Clicks, key presses and choices that look like they delete, pay, send, publish, sign out, or change your account.
+- Clicks, key presses and choices that look like they delete, pay, send, publish, sign out, or change your account. The Delete and Backspace keys always count, except in a text field.
 - Sending a form that isn't a search, and the buttons in a form with a password or payment field, on a payment page, or in a box that asks "are you sure?".
+- Loading a page again that a sent form led to, because that sends the form once more. In a shared tab, Chrome itself asks you about that.
 - Typing into a password or code field, and uploading a file.
 - Opening an address that does something by itself, such as `/posts/5/delete`, and leaving a page where something typed isn't saved.
 
