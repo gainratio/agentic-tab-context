@@ -1,6 +1,6 @@
 # Agentic Tab Context
 
-**Let your coding assistant use the browser tab you already have open.**
+A tool that lets your coding assistant use the browser tab you already have open, still logged in as you. For Claude Code and Codex.
 
 **[Add it to Chrome](https://chromewebstore.google.com/detail/agentic-tab-context/bdjnjipgnacnpgomkcbabgabejmjkllb)** · **[User guide](docs/USER-GUIDE.md)** · **[npm](https://www.npmjs.com/package/agentic-tab-context)**
 

@@ -24,7 +24,7 @@
 Agentic Tab Context
 
 **Short description**
-Lets your coding assistant see and use the browser tab you already have open, instead of opening a new one.
+A tool that lets your coding assistant use the browser tab you already have open, still logged in as you. For Claude Code and Codex.
 
 **Detailed description**
 Lets your coding assistant (Claude Code, Codex, Antigravity) work in the browser tab you already have open, with your logins, on the page you're looking at, without opening new windows.
